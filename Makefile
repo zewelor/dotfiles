@@ -95,36 +95,52 @@ $(zinit_script): | packages
 	@echo "=========================="
 
 packages:
-	sudo apt-get install -y --no-install-recommends $(APT_PACKAGES_CORE)
 	@set -eu; \
-	set -- $(APT_PACKAGES_OPTIONAL); \
-	if [ "$$#" -eq 0 ]; then exit 0; fi; \
-	policy=$$(LC_ALL=C apt-cache policy "$$@"); \
-	available=$$(printf '%s\n' "$$policy" | awk '\
-		/^[^[:space:]]+:$$/ { package = $$1; sub(/:$$/, "", package) } \
-		$$1 == "Candidate:" && NF > 1 && $$2 != "(none)" { printf " %s", package }'); \
-	set --; \
+	arch=$$(dpkg --print-architecture); \
+	status=$$(dpkg-query -W -f='$${Package} $${Architecture} $${db:Status-Status} $${db:Status-Eflag} $${Version}\n'); \
+	installed=$$(printf '%s\n' "$$status" | awk -v arch="$$arch" \
+		-v managed=" $(strip $(APT_PACKAGES_CORE) $(APT_PACKAGES_OPTIONAL)) neovim vim " '\
+		($$2 != arch && $$2 != "all") || !index(managed, " " $$1 " ") { next } \
+		$$4 == "reinstreq" { \
+			printf "Error: APT package %s requires reinstallation.\n", $$1 > "/dev/stderr"; \
+			exit 1; \
+		} \
+		$$3 == "installed" && $$4 == "ok" { print $$1, $$5 }'); \
+	candidate() { \
+		policy=$$(LC_ALL=C apt-cache policy "$$1:$$arch") || return $$?; \
+		printf '%s\n' "$$policy" | awk '$$1 == "Candidate:" && $$2 != "(none)" { print $$2 }'; \
+	}; \
+	available=; \
 	for package in $(APT_PACKAGES_OPTIONAL); do \
-		case "$$available " in \
-			*" $$package "*) set -- "$$@" "$$package" ;; \
-			*) printf 'Skipping optional APT package %s (no candidate)\n' "$$package" ;; \
+		version=$$(candidate "$$package"); \
+		case "$$version" in \
+			'') printf 'Skipping optional APT package %s (no candidate)\n' "$$package" ;; \
+			*) available="$$available $$package" ;; \
+		esac; \
+	done; \
+	version=$$(printf '%s\n' "$$installed" | awk '$$1 == "neovim" { print $$2 }'); \
+	[ -n "$$version" ] || version=$$(candidate neovim); \
+	editor=vim; \
+	if [ -z "$$version" ]; then \
+		echo "Neovim not found in APT. Using Vim."; \
+	elif dpkg --compare-versions "$$version" ge "0.11.3"; then \
+		editor=neovim; \
+	else \
+		compare_status=$$?; \
+		[ "$$compare_status" -eq 1 ] || exit "$$compare_status"; \
+		echo "Neovim version $$version is too old (< 0.11.3). Using Vim."; \
+	fi; \
+	names=$$(printf '%s\n' "$$installed" | awk 'NF { printf " %s", $$1 }'); \
+	set --; \
+	for package in $(APT_PACKAGES_CORE) $$available "$$editor"; do \
+		case "$$names " in \
+			*" $$package "*) ;; \
+			*) set -- "$$@" "$$package:$$arch" ;; \
 		esac; \
 	done; \
 	if [ "$$#" -gt 0 ]; then \
-		printf 'Installing optional APT packages: %s\n' "$$*"; \
+		printf 'Installing APT packages: %s\n' "$$*"; \
 		sudo apt-get install -y --no-install-recommends "$$@"; \
-	fi
-	@echo "Checking available Neovim version..."
-	@CANDIDATE=$$(LC_ALL=C apt-cache policy neovim | grep Candidate | awk '{print $$2}'); \
-	if [ -z "$$CANDIDATE" ] || [ "$$CANDIDATE" = "(none)" ]; then \
-		echo "Neovim not found in apt. Installing Vim..."; \
-		sudo apt-get install -y --no-install-recommends vim; \
-	elif dpkg --compare-versions "$$CANDIDATE" lt "0.11.3"; then \
-		echo "Neovim version $$CANDIDATE is too old (< 0.11.3). Installing Vim..."; \
-		sudo apt-get install -y --no-install-recommends vim; \
-	else \
-		echo "Neovim version $$CANDIDATE is sufficient (>= 0.11.3). Installing Neovim..."; \
-		sudo apt-get install -y --no-install-recommends neovim; \
 	fi
 
 zinit_update:
