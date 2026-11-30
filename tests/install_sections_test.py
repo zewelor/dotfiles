@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import tempfile
@@ -126,6 +127,59 @@ print_flatpak_manual_instructions() { return 42 }
         self.assertIn("DOTFILES_STOW_CONFIRM_APPLY", result.stderr)
         self.assertEqual((self.home / ".zshrc.d/profile.zsh").read_text(),
                          'export DOTFILES_PROFILE="server"\n')
+
+    def test_interactive_make_install_applies_links_only_after_confirmation(self):
+        repo = self.make_fixture('''
+setup_private_submodule() {
+  install_with_stow -d "$BASE_DIR/stow-fixture" -t "$HOME_DIR" sample
+  exit $?
+}
+''')
+        source = repo / "stow-fixture/sample/proof.conf"
+        source.parent.mkdir(parents=True)
+        source.write_text("fixture\n")
+        target = self.home / "proof.conf"
+        shutil.copy(ROOT / "Makefile", repo / "Makefile")
+        git = repo / "bin/git"
+        git.write_text("#!/bin/sh\nexit 0\n")
+        git.chmod(0o755)
+        env = {**self.env, "DOTFILES_PROFILE": "desktop", "DOTFILES_STOW_CONFIRM_APPLY": "0",
+               "DOTFILES_ALLOW_NON_ZSH_SHELL": "1", "PATH": f"{git.parent}:{os.environ['PATH']}"}
+        for answer in (b"n\n", b"\x04", b"\n"):
+            with self.subTest(answer=answer):
+                approved = answer == b"\n"
+                self.profile("server")
+                master, slave = pty.openpty()
+                try:
+                    os.write(master, answer)
+                    result = subprocess.run(
+                        ["make", "--no-print-directory", "-o", "base", "install"],
+                        env=env, cwd=repo, stdin=slave, stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT, text=True, timeout=10,
+                    )
+                finally:
+                    os.close(master)
+                    os.close(slave)
+
+                if answer == b"\x04":
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("Error: Could not read installation confirmation.", result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn("Profile: desktop", result.stdout)
+                self.assertEqual(target.is_symlink(), approved, result.stdout)
+                if approved:
+                    self.assertEqual(target.resolve(strict=True), source)
+                else:
+                    self.assertFalse(target.exists(), result.stdout)
+                profile = "desktop" if approved else "server"
+                self.assertEqual((self.home / ".zshrc.d/profile.zsh").read_text(),
+                                 f'export DOTFILES_PROFILE="{profile}"\n')
+                self.assertIn("Apply dotfiles to your home directory? [Y/n]", result.stdout)
+                if answer == b"n\n":
+                    self.assertIn("Installation cancelled. No dotfiles links were applied.", result.stdout)
+                self.assertNotIn("git submodule update", result.stdout)
+                self.assertNotIn("./install", result.stdout)
 
     def test_failed_shell_preflight_does_not_create_profile(self):
         repo = self.make_fixture('require_zsh_login_shell() { return 42 }\n')

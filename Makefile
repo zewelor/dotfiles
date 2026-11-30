@@ -55,8 +55,8 @@ base: packages | $(zinit_script)
 mise: $(MISE_BIN)
 
 setup:
-	git submodule update --init -- .config/tmux/plugins/catppuccin/tmux
-	./install
+	@git submodule update --init -- .config/tmux/plugins/catppuccin/tmux
+	@./install
 
 update-fonts:
 	@echo "=========================="

@@ -84,6 +84,7 @@ install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
             with self.subTest(attempt=attempt):
                 result = self.run_stow_install()
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout + result.stderr, "")
 
                 public_target = self.home / ".config/health-check-fixture/public.toml"
                 private_target = self.home / ".config/health-check-fixture/private.toml"
@@ -101,7 +102,8 @@ install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
         result = self.run_stow_install()
 
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("conflict", (result.stdout + result.stderr).lower())
+        self.assertIn("conflict", result.stderr.lower())
+        self.assertIn("private.toml", result.stderr)
         self.assertFalse(conflict.is_symlink())
         self.assertEqual(conflict.read_text(), "operator-owned local setting\n")
         self.assertTrue((self.home / ".config/health-check-fixture/public.toml").is_symlink())

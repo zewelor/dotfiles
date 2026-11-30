@@ -49,7 +49,7 @@ class StowTargetsTest(unittest.TestCase):
         script = (ROOT / "install").read_text()
         main = script[script.index("run_installation() {"):]
         # Run the production base stage, excluding tool installs and user services.
-        start = main.index('  print_banner "Stowing base dotfiles')
+        start = main.index("  stow_base_dotfiles\n")
         end = main.index("  # Interactive prompts first", start)
         stage = main[start:end]
         script = script.rsplit("\nrun_installation", 1)[0]

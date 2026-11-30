@@ -45,9 +45,7 @@ is_tty_stdout() {
 
 # Function to print banners for major steps.
 print_banner() {
-  local title="$1"
-  local line="========================================"
-  printf "\n%s\n%s\n%s\n" "$line" "$title" "$line"
+  printf '\n%s\n' "$1"
 }
 
 # Refuse linked or non-directory components below the user's home.
@@ -175,22 +173,25 @@ configure_stow_apply() {
     return 1
   fi
 
-  print_banner "Stow apply confirmation"
-  read -r "response?Apply all dotfiles packages after each successful Stow dry-run? [y/N] "
-  if [[ "$response" =~ ^[Yy]$ ]]; then
+  local response
+  if ! read -r "response?Apply dotfiles to your home directory? [Y/n] "; then
+    echo "Error: Could not read installation confirmation." >&2
+    return 1
+  fi
+  if [[ -z "$response" || "$response" == [Yy] ]]; then
     STOW_APPLY=true
     return
   fi
 
-  echo "Installation cancelled before applying dotfiles links."
-  return 1
+  echo "Installation cancelled. No dotfiles links were applied."
+  exit 0
 }
 
 # Update private data to the gitlink recorded by the desktop checkout.
 setup_private_submodule() {
   is_desktop || return 0
 
-  print_banner "Updating private desktop submodule"
+  print_banner "Preparing private dotfiles"
   local expected_commit
   local staged_commit
   local actual_commit
@@ -214,16 +215,22 @@ setup_private_submodule() {
 # Dry-run every package, then apply under the single installation-wide gate.
 install_with_stow() {
   local stow_opts=("$@")
+  local dry_run_output line
 
-  echo "Checking Stow changes (dry run): stow -v ${stow_opts[*]} -n"
-  if ! stow -v "${stow_opts[@]}" -n; then
+  if ! dry_run_output=$(stow "${stow_opts[@]}" -n 2>&1); then
+    [[ -z "$dry_run_output" ]] || printf '%s\n' "$dry_run_output" >&2
     echo "Error: Stow dry run failed with options: ${stow_opts[*]}" >&2
     return 1
   fi
+  # The simulation notice is expected; keep all other Stow diagnostics.
+  for line in "${(@f)dry_run_output}"; do
+    if [[ -n "$line" && "$line" != "WARNING: in simulation mode so not modifying filesystem." ]]; then
+      printf '%s\n' "$line" >&2
+    fi
+  done
 
   [[ "$STOW_APPLY" == "true" ]] || return 1
-  echo "Applying Stow changes..."
-  stow -v "${stow_opts[@]}"
+  stow "${stow_opts[@]}"
 }
 
 # Function to force-refresh the font cache when fonts are (re)linked.
@@ -341,9 +348,7 @@ configure_git_conflict_style() {
 
   autoload -Uz is-at-least
   if is-at-least "$required_git_version" "$current_version"; then
-    echo "Git version ($current_version) supports zdiff3."
     git config --file "$HOME_DIR/.gitconfig.local" merge.conflictstyle "zdiff3"
-    echo "Set 'merge.conflictstyle' to 'zdiff3' in $HOME_DIR/.gitconfig.local."
   fi
 }
 
@@ -969,7 +974,7 @@ configure_profile() {
   if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
     validate_profile "$DOTFILES_PROFILE"
 
-    echo "Using provided DOTFILES_PROFILE: $DOTFILES_PROFILE"
+    echo "Profile: $DOTFILES_PROFILE"
     unfunction validate_profile
     return
   fi
@@ -986,13 +991,13 @@ configure_profile() {
       echo "Error: Non-interactive install requires DOTFILES_PROFILE=desktop or DOTFILES_PROFILE=server." >&2
       return 1
     fi
-    echo "Non-interactive shell: Using existing profile '$DOTFILES_PROFILE'."
+    echo "Profile: $DOTFILES_PROFILE"
     unfunction validate_profile
     return
   fi
 
   if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
-    echo "Current profile is: $DOTFILES_PROFILE"
+    echo "Profile: $DOTFILES_PROFILE"
     read -r "response?Do you want to change the profile? [y/N] "
     if [[ ! "$response" =~ ^[Yy]$ ]]; then
       unfunction validate_profile
@@ -1020,6 +1025,7 @@ configure_profile() {
       ;;
   esac
   unfunction validate_profile
+  echo "Profile: $DOTFILES_PROFILE"
 }
 
 # The profile declares intended behavior, not completion of every install step.
@@ -1045,6 +1051,7 @@ print_flatpak_manual_instructions() {
     return 0
   fi
 
+  print_banner "Checking Flatpak permissions and existing links..."
   local global_overrides
   global_overrides=$(flatpak override --user --show)
   local -i remove_global_access=0
@@ -1154,13 +1161,13 @@ setup_desktop_assets() {
   # Stow user scripts from .local/bin
   if [[ -d "$BASE_DIR/.local/bin" ]]; then
     mkdir -p "$HOME_DIR/.local/bin"
-    print_banner "Stowing scripts into $HOME_DIR/.local/bin"
+    print_banner "Linking user scripts"
     install_with_stow -t "$HOME_DIR/.local/bin" -d "$BASE_DIR/.local/bin" "."
   fi
 
   if [[ -d "$BASE_DIR/.local/share/fonts" ]]; then
     mkdir -p "$HOME_DIR/.local/share"
-    print_banner "Stowing repository fonts into $HOME_DIR/.local/share"
+    print_banner "Linking fonts"
     install_with_stow -t "$HOME_DIR/.local/share" -d "$BASE_DIR/.local/share" "."
     refresh_font_cache
   fi
@@ -1298,14 +1305,14 @@ run_selected_section() {
       configure_stow_apply
       prepare_stow_targets
       migrate_retired_managed_links
-      print_banner "Stowing base dotfiles into $HOME_DIR"
+      print_banner "Linking dotfiles into $HOME_DIR"
       stow_base_dotfiles
       ;;
     private)
       configure_stow_apply
       setup_private_submodule
       prepare_private_stow_targets
-      print_banner 'Stowing private overrides from prv/'
+      print_banner 'Linking private dotfiles'
       install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" .
       setup_herdr
       ;;
@@ -1345,7 +1352,6 @@ run_selected_section() {
       ;;
     shell)
       require_local_file_path "$HOME_DIR/.zshrc.d/editor.zsh" || return 1
-      print_banner 'Checking Git conflict style'
       configure_git_conflict_style
       setup_editor
       ;;
@@ -1384,7 +1390,7 @@ run_installation() {
   prepare_stow_targets
   migrate_retired_managed_links
 
-  print_banner "Stowing base dotfiles into $HOME_DIR"
+  print_banner "Linking dotfiles into $HOME_DIR"
   stow_base_dotfiles
 
   # Interactive prompts first (before long-running tasks like font cache)
@@ -1398,7 +1404,7 @@ run_installation() {
   # Private overrides and fonts after all Y/N prompts (font cache takes time)
   if is_desktop; then
     print_flatpak_manual_instructions
-    print_banner "Stowing private overrides from prv/"
+    print_banner "Linking private dotfiles"
     install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
     setup_herdr
 
@@ -1406,7 +1412,6 @@ run_installation() {
 
   fi
 
-  print_banner "Checking Git conflict style"
   configure_git_conflict_style
 
   if is_desktop; then
@@ -1417,7 +1422,7 @@ run_installation() {
   else
     local version_status=$?
     (( version_status == 1 )) || return "$version_status"
-    print_banner 'Skipping Neovim maintenance: Neovim >= 0.11.3 is unavailable; keeping Vim fallback'
+    print_banner 'Skipping Neovim setup (requires Neovim 0.11.3 or newer)'
   fi
   if is_desktop; then
     setup_codex
@@ -1438,7 +1443,7 @@ run_installation() {
     setup_user_systemd_units
   fi
 
-  print_banner "Installation completed successfully."
+  print_banner "Installation complete."
 }
 
 # ==============================================================================

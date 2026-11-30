@@ -37,9 +37,9 @@ config files into `~/.config/mise`. Renovate
 checks the bootstrap monthly and updates the release version together with the
 installer's SHA-256. `.zshenv` exposes mise and its shims through a static
 `PATH` without prompt or directory-change hooks. Zinit only manages shell
-plugins and the small intentional CLI exceptions. `./install` asks once before
-applying all successful Stow dry-runs. For automation, set both values
-explicitly:
+plugins and the small intentional CLI exceptions. In an interactive install,
+press Enter to apply the dotfiles or type `n` to cancel. Each Stow package still
+has to pass its dry run before linking. For automation, set both values explicitly:
 
 ```bash
 DOTFILES_PROFILE=server DOTFILES_STOW_CONFIRM_APPLY=1 ./install
