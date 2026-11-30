@@ -69,7 +69,6 @@ update-fonts:
 	@echo "=========================="
 
 $(MISE_BIN):
-	@echo "=========================="
 	@echo "Installing mise"
 	@set -eu; \
 	  installer=$$(mktemp); \
@@ -77,13 +76,11 @@ $(MISE_BIN):
 	  curl -fsSL "https://github.com/jdx/mise/releases/download/$(MISE_VERSION)/install.sh" -o "$$installer"; \
 	  printf '%s  %s\n' "$(MISE_INSTALLER_SHA256)" "$$installer" | sha256sum -c -; \
 	  MISE_VERSION="$(MISE_VERSION)" MISE_INSTALL_PATH="$(MISE_BIN)" sh "$$installer"
-	@echo "=========================="
 
 $(zinit_script): | packages
-	@echo "=========================="
 	@echo "Installing zinit"
-	mkdir -p $(zinit_dir)
-	chmod g-rwX $(zinit_dir)
+	@mkdir -p $(zinit_dir)
+	@chmod g-rwX $(zinit_dir)
 	@if [ -e "$(zinit_dir)/bin" ] && [ ! -d "$(zinit_dir)/bin/.git" ]; then \
 		echo "Error: $(zinit_dir)/bin exists but is not a git repo; please remove it and re-run."; \
 		exit 1; \
@@ -91,8 +88,7 @@ $(zinit_script): | packages
 	@if [ ! -d "$(zinit_dir)/bin/.git" ]; then \
 		git clone https://github.com/zdharma-continuum/zinit.git $(zinit_dir)/bin; \
 	fi
-	cd $(zinit_dir)/bin ; git reset --hard $(ZINIT_COMMIT_SHA)
-	@echo "=========================="
+	@cd $(zinit_dir)/bin && git reset --hard $(ZINIT_COMMIT_SHA)
 
 packages:
 	@set -eu; \
