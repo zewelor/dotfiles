@@ -74,7 +74,12 @@ class StowTargetsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for relative in ("systemd/user", "btop", "example/nested"):
             self.assertFalse((self.config / relative).is_symlink(), relative)
-        self.assertFalse((self.config / "mise").exists())
+        mise = self.config / "mise"
+        self.assertFalse(mise.is_symlink())
+        if profile == "desktop":
+            self.assertEqual(list(mise.iterdir()), [])
+        else:
+            self.assertFalse(mise.exists())
         self.assertFalse((units / "rclone-nas.service").exists())
         local = self.config / "btop/btop.conf"
         self.assertFalse(local.is_symlink())
