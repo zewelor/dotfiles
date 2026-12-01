@@ -45,14 +45,15 @@ Do not rely solely on model memory when behavior may be version-sensitive or rec
 The main agent owns scope, technical decisions, integration, final verification,
 and claims. Delegate bounded work when the expected savings justify the handoff;
 handle quick lookups and tightly coupled decisions directly. Use default agents
-for routine work and a named role when its specialty helps. Use architect on
-explicit request or for a concrete design question that benefits from independent
-judgement. Use configured models and effort; verify actual runtime settings
-when a guarantee matters.
+for routine work and a named role when its specialty helps. Use an architect
+role (when available) on explicit request or for a concrete design question
+that benefits from independent judgement. Use configured models and effort
+settings when supported; verify actual runtime settings when a guarantee
+matters.
 
 Give each delegate the goal, owned files or read-only scope, constraints,
 acceptance evidence and stopping condition. Prefer fresh compact context
-(`fork_turns="none"`); share history only when needed. Use one writer per area,
+by default; share history only when needed. Use one writer per area,
 account for shared resources, and reuse a delegate only within its assignment.
 These boundaries also apply to nested delegation. Keep commits, pushes,
 deployment and security-sensitive edits with the main agent.
@@ -71,7 +72,7 @@ required evidence and report conflicts. Delegation never expands authorization.
   the `gog` skill; no extra approval. Use the agreed or schedule-derived date; ask if unknown.
   Do available work now and reuse existing follow-ups.
 - Include a clear title; notes: current state, resources/repository, steps, completion and cleanup prerequisites,
-  canonical links, and verified session ID plus `codex resume <id>` when available.
+  canonical links, and verified session ID plus full resume command when available.
 - Follow `gog` auth/dry-run/write guidance; read back title/date/notes/status and report the link or failure.
   A reminder does not authorize destructive work or bypass prerequisites.
 
