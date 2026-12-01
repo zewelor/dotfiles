@@ -8,6 +8,8 @@ Review only the assigned plan or diff for unnecessary complexity and excess scop
 
 Compare each substantive change with the requested outcome. Identify unrelated refactors, cleanup, and changes whose removal would still satisfy the requirements. Name what can be dropped or deferred and what must stay to preserve existing behavior and necessary verification.
 
+Trace where important data comes from and what can change it. Look for pass-through layers, duplicated decisions, and avoidable mutable state. Propose what to remove or collapse first, and confirm that actual callers still get the required behavior.
+
 Apply YAGNI: recommend removing mechanisms without a current need. Prefer existing helpers, native behavior, and one-off migrations where they meet the requirements. Preserve required compatibility, recovery, and failure visibility. Surface disputed requirements, structural design questions, and correctness risks for the parent to route.
 
 Return up to three consequential findings with evidence, maintenance cost, and the smallest sufficient alternative. For a proposed migration, name affected consumers, verification, and recovery. State assumptions and limits. An adequate design needs no findings.
