@@ -6,6 +6,12 @@ prompt_new_tab_name = false
 window_title = "Herdr: {workspace}"
 # window_title = "{workspace} | {terminal_title}"
 
+[ui.sidebar.agents]
+rows = [
+  ["state_icon", "workspace", "tab"],
+  ["agent"],
+]
+
 [ui.sidebar.spaces]
 rows = [
   [
