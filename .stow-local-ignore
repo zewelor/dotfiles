@@ -14,7 +14,7 @@ Makefile
 .local
 .codex  # stowed separately into ~/.codex (Codex keeps runtime data there)
 .opencode  # stowed separately into ~/.config/opencode
-.gemini  # stowed separately into ~/.gemini (Gemini/Antigravity keep runtime data there)
+.gemini  # GEMINI.md is a seed; Antigravity owns the runtime copy
 .summarize  # config.json is a seed; Summarize owns and rewrites the runtime copy
 # Keep local rclone files left behind by the move to prv/ out of Stow.
 ^/\.config/rclone(?:/|$)

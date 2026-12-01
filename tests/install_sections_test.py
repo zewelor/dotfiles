@@ -910,6 +910,131 @@ setup_herdr() { return 0 }
             self.assertTrue(target.is_symlink())
             self.assertEqual(target.resolve(), source)
 
+    def test_ai_section_antigravity_installs_local_rules_and_shared_skills(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+setup_codex() { return 0 }
+setup_opencode() { return 0 }
+setup_summarize() { return 0 }
+mkdir() {
+  if [[ "${TEST_ANTIGRAVITY_RACE:-}" == mkdir && "${@[-1]:t}" == .gemini ]]; then
+    command ln -sT -- "$HOME_DIR/foreign" "$HOME_DIR/.gemini"
+  fi
+  command mkdir "$@"
+}
+stow() {
+  command stow "$@" || return
+  if [[ "${TEST_ANTIGRAVITY_RACE:-}" == stow && "$*" == *" skills -n" ]]; then
+    command mv -T -- "$HOME_DIR/.gemini" "$HOME_DIR/original"
+    command ln -sT -- "$HOME_DIR/foreign" "$HOME_DIR/.gemini"
+  fi
+}
+mv() {
+  if [[ "${TEST_ANTIGRAVITY_RACE:-}" == rules && "${@[-2]:t}" == GEMINI.md ]]; then
+    command rm -- "$HOME_DIR/.gemini/GEMINI.md"
+    printf 'new local rules\n' > "$HOME_DIR/.gemini/GEMINI.md"
+  fi
+  command mv "$@"
+}
+''')
+        for name in ("commands", "skills"):
+            (self.home / ".agents" / name).mkdir(parents=True)
+        skill = self.home / ".agents/skills/example/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("skill\n")
+        seed = repo / "prv/.summarize/config.json"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("{}\n")
+        seed_rules = repo / ".gemini/GEMINI.md"
+        seed_rules.parent.mkdir()
+        import_rule = "@[Shared agent instructions](~/.codex/AGENTS.md)\n"
+        shutil.copyfile(ROOT / ".gemini/GEMINI.md", seed_rules)
+        env = {**self.env, "DOTFILES_STOW_CONFIRM_APPLY": "1"}
+
+        def run_ai(extra_env=None):
+            run_env = {**env, **(extra_env or {})}
+            return subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                  env=run_env, cwd=repo, text=True, capture_output=True, timeout=10)
+
+        foreign = self.home / "foreign"
+        foreign.mkdir()
+        sentinel = foreign / "keep"
+        sentinel.write_text("preserve\n")
+        gemini_dir = self.home / ".gemini"
+
+        # Symlinked ~/.gemini, ~/.gemini/antigravity-cli, or skills must be rejected.
+        for linked_path in (gemini_dir, gemini_dir / "antigravity-cli", gemini_dir / "antigravity-cli/skills"):
+            with self.subTest(linked_path=linked_path.relative_to(self.home)):
+                linked_path.parent.mkdir(parents=True, exist_ok=True)
+                linked_path.symlink_to(foreign, target_is_directory=True)
+                linked = run_ai()
+                self.assertNotEqual(linked.returncode, 0, linked.stdout + linked.stderr)
+                self.assertIn("must be a real directory", linked.stderr)
+                self.assertEqual(list(foreign.iterdir()), [sentinel])
+                if gemini_dir.is_symlink():
+                    gemini_dir.unlink()
+                else:
+                    shutil.rmtree(gemini_dir)
+
+        rules = gemini_dir / "GEMINI.md"
+        skills = gemini_dir / "antigravity-cli/skills"
+        for existing_managed_link in (False, True):
+            if existing_managed_link:
+                rules.unlink()
+                rules.symlink_to(os.path.relpath(seed_rules, gemini_dir))
+            result = run_ai()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(rules.is_symlink())
+            self.assertEqual(rules.read_text(), import_rule)
+            self.assertEqual((skills / "example/SKILL.md").resolve(strict=True), skill)
+
+        rules.write_text(import_rule + "Personal rules.\n")
+        rerun = run_ai()
+        self.assertEqual(rerun.returncode, 0, rerun.stdout + rerun.stderr)
+        self.assertEqual(rules.read_text(), import_rule + "Personal rules.\n")
+        self.assertEqual(seed_rules.read_text(), import_rule)
+
+        rules.write_text("Personal rules.\n")
+        conflict = run_ai()
+        self.assertNotEqual(conflict.returncode, 0, conflict.stdout + conflict.stderr)
+        self.assertIn(import_rule.strip(), conflict.stderr)
+        self.assertEqual(rules.read_text(), "Personal rules.\n")
+
+        rules.unlink()
+        rules.symlink_to(sentinel)
+        conflict = run_ai()
+        self.assertNotEqual(conflict.returncode, 0, conflict.stdout + conflict.stderr)
+        self.assertEqual(rules.resolve(strict=True), sentinel)
+        self.assertEqual(sentinel.read_text(), "preserve\n")
+
+        rules.unlink()
+        dangling_link = os.path.relpath(seed_rules, gemini_dir) + "/../GEMINI.md"
+        rules.symlink_to(dangling_link)
+        conflict = run_ai()
+        self.assertNotEqual(conflict.returncode, 0, conflict.stdout + conflict.stderr)
+        self.assertEqual(os.readlink(rules), dangling_link)
+
+        rules.unlink()
+        rules.symlink_to(seed_rules)
+        conflict = run_ai({"TEST_ANTIGRAVITY_RACE": "rules"})
+        self.assertNotEqual(conflict.returncode, 0, conflict.stdout + conflict.stderr)
+        self.assertEqual(rules.read_text(), "new local rules\n")
+        self.assertFalse(rules.is_symlink())
+
+        shutil.rmtree(gemini_dir)
+        race = run_ai({"TEST_ANTIGRAVITY_RACE": "mkdir"})
+        self.assertNotEqual(race.returncode, 0, race.stdout + race.stderr)
+        self.assertIn("must be a real directory", race.stderr)
+        self.assertEqual(list(foreign.iterdir()), [sentinel])
+
+        gemini_dir.unlink()
+        (foreign / "antigravity-cli/skills").mkdir(parents=True)
+        race = run_ai({"TEST_ANTIGRAVITY_RACE": "stow"})
+        self.assertNotEqual(race.returncode, 0, race.stdout + race.stderr)
+        self.assertTrue(gemini_dir.is_symlink(), race.stdout + race.stderr)
+        self.assertFalse((foreign / "GEMINI.md").exists())
+        self.assertEqual(list((foreign / "antigravity-cli/skills").iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

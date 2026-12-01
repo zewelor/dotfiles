@@ -884,20 +884,68 @@ setup_opencode() {
   install_with_stow -d "$HOME_DIR/.agents" -t "$HOME_DIR/.opencode/commands" commands
 }
 
-# Function to setup Antigravity CLI configuration via stow.
-# Uses stow to link stable CLI config while leaving runtime data unmanaged.
-setup_antigravity_cli() {
-  local target_dir="$HOME_DIR/.gemini/antigravity-cli"
-  mkdir -p "$target_dir/skills"
+# Run from ~/.gemini. Antigravity can update this file with /learn.
+seed_antigravity_rules() (
+  local seed="$BASE_DIR/.gemini/GEMINI.md"
+  local rules=./GEMINI.md link_target='' shared_import tmp
+  if [[ -L "$rules" ]]; then
+    link_target=$(readlink -- "$rules")
+    if [[ "${link_target:a}" != "$seed" || ! "$rules" -ef "$seed" ]]; then
+      echo "Error: $PWD/GEMINI.md links to an unmanaged file. Preserve it as a regular file before retrying." >&2
+      return 1
+    fi
+  elif [[ -f "$rules" ]]; then
+    shared_import=$(<"$seed")
+    if ! grep -Fxq -- "$shared_import" "$rules"; then
+      printf 'Error: %s/GEMINI.md is a local file. Add this line to load the shared instructions:\n%s\n' \
+        "$PWD" "$shared_import" >&2
+      return 1
+    fi
+    return 0
+  fi
+
+  tmp=$(mktemp -d ./.antigravity-rules.XXXXXX)
+  trap 'rm -f -- "$tmp/new"; [[ -e "$tmp/previous" || -L "$tmp/previous" ]] || rmdir -- "$tmp"' EXIT
+  cp -- "$seed" "$tmp/new"
+  if [[ -n "$link_target" ]]; then
+    # Keep the old entry until we know the move took our link.
+    mv -T -- "$rules" "$tmp/previous"
+    if [[ ! -L "$tmp/previous" || "$(readlink -- "$tmp/previous")" != "$link_target" ]]; then
+      mv -nT -- "$tmp/previous" "$rules"
+      echo "Error: $PWD/GEMINI.md changed during setup. If it could not be restored, it is at $PWD/$tmp/previous." >&2
+      return 1
+    fi
+    rm -- "$tmp/previous"
+  fi
+  ln -T -- "$tmp/new" "$rules"
+)
+
+setup_antigravity_cli() (
+  local dir target
   print_banner "Setting up Antigravity CLI configuration..."
+  cd -P -- "$HOME_DIR"
 
-  install_with_stow -d "$BASE_DIR/.gemini" -t "$target_dir" "antigravity-cli"
+  # Open each directory before using it, so a renamed parent cannot redirect writes.
+  for dir in .gemini antigravity-cli skills; do
+    target="$PWD/$dir"
+    if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]] ||
+      ! mkdir -p -- "$dir" || ! cd -P -- "./$dir" || [[ "$PWD" != "$target" ]]; then
+      echo "Error: $target must be a real directory." >&2
+      return 1
+    fi
+    if [[ "$dir" == .gemini ]]; then
+      seed_antigravity_rules
+    fi
+  done
 
-  # Stow shared agent skills into ~/.gemini/antigravity-cli/skills/.
-  # Stow does not preserve the package name as a path component, so the
-  # target must already include the `skills/` segment.
-  install_with_stow -d "$HOME_DIR/.agents" -t "$target_dir/skills" skills
-}
+  install_with_stow -d "$HOME_DIR/.agents" -t . skills
+  local skills_dir="$HOME_DIR/.gemini/antigravity-cli/skills"
+  require_real_directory_path "$skills_dir" || return 1
+  if [[ ! "$skills_dir" -ef . ]]; then
+    echo "Error: $skills_dir changed during setup." >&2
+    return 1
+  fi
+)
 
 # Seed Summarize once while leaving its runtime-written config unmanaged.
 setup_summarize() (
