@@ -11,6 +11,36 @@ _ai_create_tmp_workspace() {
 }
 
 if has codex; then
+  if (( ! ${+aliases[codex]} && ! ${+functions[codex]} )); then
+    function codex {
+      if [[ -n "${TMPDIR:-}" ]]; then
+        TMPDIR="$TMPDIR" command codex "$@"
+        return $?
+      fi
+
+      local tmpdir fs_type result=1
+      tmpdir=$(mktemp -d /var/tmp/codex.XXXXXXXXXX) || return 1
+      if ! fs_type=$(command stat -f -c %T -- "$tmpdir") ||
+         [[ -z "$fs_type" || "${fs_type:l}" == unknown* ]]; then
+        print -u2 -r -- "Error: Could not determine filesystem for Codex TMPDIR: $tmpdir"
+      else
+        case "$fs_type" in
+          tmpfs|ramfs|hugetlbfs)
+            print -u2 -r -- "Error: Codex TMPDIR is on a RAM-backed filesystem ($fs_type): $tmpdir"
+            ;;
+          *)
+            result=0
+            # Run directly in this shell function so Zsh can manage the foreground job.
+            TMPDIR="$tmpdir" command codex "$@" || result=$?
+            ;;
+        esac
+      fi
+      command rm -rf -- "$tmpdir" ||
+        print -u2 -r -- "Warning: Could not remove Codex TMPDIR: $tmpdir"
+      return "$result"
+    }
+  fi
+
   has cdxc || alias cdxc='codex'
   has cdxrl || alias cdxrl='codex resume --last'
   has codexrl || alias codexrl='codex resume --last'

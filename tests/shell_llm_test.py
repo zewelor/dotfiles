@@ -2,9 +2,12 @@
 """Offline checks for AI client shortcuts and temporary workspaces."""
 import os
 from pathlib import Path
+import pty
+import select
 import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,6 +135,154 @@ gsum -y
 
 
 class ShellAiAvailabilityTests(unittest.TestCase):
+    def test_plain_codex_checks_and_cleans_its_default_temp_directory(self):
+        for override, exit_code, fs_type in (
+            (False, 0, "btrfs"),
+            (False, 23, "btrfs"),
+            (True, 0, "tmpfs"),
+            (False, 0, "tmpfs"),
+            (False, 0, "ramfs"),
+            (False, 0, "hugetlbfs"),
+            (False, 0, "error"),
+            (False, 0, "UNKNOWN (0x0)"),
+        ):
+            with self.subTest(override=override, exit_code=exit_code, fs_type=fs_type), \
+                    tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                workspace = base / "repo"
+                workspace.mkdir()
+                codex = base / "codex"
+                codex.write_text('''#!/bin/sh
+set -e
+printf '%s\\n' "$PWD" "$TMPDIR" "$(stat -c %a -- "$TMPDIR")" "$@"
+touch -- "$TMPDIR/artifact"
+exit "$TEST_EXIT_CODE"
+''')
+                codex.chmod(0o755)
+                stat = base / "stat"
+                stat.write_text('''#!/bin/sh
+if [ "$1" = -f ]; then
+    for target do :; done
+    case "$target" in
+        "$PWD"/codex.*) ;;
+        *) exit 99 ;;
+    esac
+    [ "$TEST_FS_TYPE" != error ] || exit 1
+    printf '%s\\n' "$TEST_FS_TYPE"
+else
+    exec /usr/bin/stat "$@"
+fi
+''')
+                stat.chmod(0o755)
+                env = dict(os.environ, PATH=f"{base}:{os.defpath}", TEST_EXIT_CODE=str(exit_code),
+                           TEST_FS_TYPE=fs_type)
+                env.pop("TMPDIR", None)
+                if override:
+                    custom = base / "custom temp"
+                    custom.mkdir(mode=0o700)
+                    env["TMPDIR"] = str(custom)
+                result = subprocess.run(
+                    ["/usr/bin/zsh", "-f", "-c", '''
+source "$1/.zsh/helpers.zsh"
+zpcompdef() { :; }
+mktemp() {
+  [[ "$1" == -d && "$2" == /var/tmp/* ]] || return 99
+  command mktemp -d "$PWD/${2:t}"
+}
+source "$1/.zsh/_after_local/ai-clients.zsh"
+codex 'prompt with spaces' --model fixture
+''', "test", str(ROOT)],
+                    cwd=workspace, env=env, text=True, capture_output=True,
+                )
+                if not override and fs_type != "btrfs":
+                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(list(workspace.iterdir()), [])
+                    if fs_type in ("error", "UNKNOWN (0x0)"):
+                        self.assertIn("Could not determine filesystem for Codex TMPDIR", result.stderr)
+                    else:
+                        self.assertIn(f"RAM-backed filesystem ({fs_type})", result.stderr)
+                    continue
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                cwd, tmpdir, mode, *args = result.stdout.splitlines()
+                self.assertEqual(cwd, str(workspace))
+                self.assertEqual(mode, "700")
+                self.assertEqual(args, ["prompt with spaces", "--model", "fixture"])
+                if override:
+                    self.assertEqual(tmpdir, str(custom))
+                    self.assertTrue((custom / "artifact").is_file())
+                    self.assertEqual(list(workspace.iterdir()), [])
+                else:
+                    directory = Path(tmpdir)
+                    self.assertEqual(directory.parent, workspace)
+                    self.assertFalse(directory.exists())
+
+    def test_stopped_codex_returns_to_the_prompt_and_can_be_resumed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            client = base / "codex"
+            client.write_text('''#!/bin/sh
+printf '%s\\n' "$$" > client.pid
+touch "$TMPDIR/artifact"
+kill -STOP "$$"
+printf 'client resumed\\n'
+exit 23
+''')
+            client.chmod(0o755)
+            stat = base / "stat"
+            stat.write_text("#!/bin/sh\nprintf 'btrfs\\n'\n")
+            stat.chmod(0o755)
+            (base / ".zshrc").write_text('''
+unsetopt zle
+stty -echo
+PROMPT='codex-probe> '
+source "$TEST_ROOT/.zsh/helpers.zsh"
+mktemp() { command mktemp -d "$PWD/${2:t}"; }
+source "$TEST_ROOT/.zsh/_after_local/ai-clients.zsh"
+''')
+            env = dict(os.environ, PATH=f"{base}:{os.defpath}", ZDOTDIR=tmp,
+                       ZSH_CACHE_DIR=tmp, TEST_ROOT=str(ROOT), LC_ALL="C")
+            env.pop("TMPDIR", None)
+            shell_pid, terminal = pty.fork()
+            if shell_pid == 0:
+                os.chdir(tmp)
+                os.execve("/usr/bin/zsh", ["zsh", "-d", "-i"], env)
+
+            def read_prompt():
+                output = b""
+                deadline = time.monotonic() + 5
+                while b"codex-probe> " not in output:
+                    remaining = max(0, deadline - time.monotonic())
+                    self.assertTrue(select.select([terminal], [], [], remaining)[0], output)
+                    chunk = os.read(terminal, 4096)
+                    self.assertTrue(chunk, output)
+                    output += chunk
+                return output
+
+            try:
+                read_prompt()
+                os.write(terminal, b"codex\n")
+                self.assertIn(b"suspended", read_prompt())
+                self.assertEqual(len(list(base.glob("codex.*/artifact"))), 1)
+                os.write(terminal, b"fg\n")
+                self.assertIn(b"client resumed", read_prompt())
+                self.assertEqual(list(base.glob("codex.*")), [])
+            finally:
+                pid_file = base / "client.pid"
+                if pid_file.exists():
+                    pid = int(pid_file.read_text())
+                    try:
+                        if os.getsid(pid) == shell_pid:
+                            os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                os.close(terminal)
+                try:
+                    os.kill(shell_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                os.waitpid(shell_pid, 0)
+
     def test_local_aliases_and_functions_take_precedence_over_defaults(self):
         result = subprocess.run(
             ["/usr/bin/zsh", "-f", "-c", '''

@@ -212,6 +212,15 @@ DOTFILES_ALLOW_NON_ZSH_SHELL=1 ./install
 
 ## Local customizations
 
+In interactive Zsh, `codex` keeps the current working directory and gives the
+CLI a private temporary directory under `/var/tmp` by default. The wrapper
+checks the directory's filesystem type before starting Codex and refuses
+`tmpfs`, `ramfs`, and `hugetlbfs` or a filesystem type it cannot determine.
+The wrapper attempts to remove the directory when the client returns. An
+uninterrupted run passes through the client's exit status. The host's
+temporary-file cleanup policy can remove leftovers after an interruption or
+a cleanup failure. An explicit `TMPDIR` stays under the caller's control.
+
 `cdxtmp` creates a temporary directory, changes the current shell into it, and
 starts Codex. After Codex exits, the shell stays there and session files remain
 available; remove the directory manually when it is no longer needed.
