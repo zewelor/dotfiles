@@ -397,6 +397,50 @@ setup_summarize() { touch "$HOME_DIR/summarize-ran" }
         for name in ("stow", "codex", "opencode", "agy", "summarize"):
             self.assertFalse((self.home / f"{name}-ran").exists())
 
+    def test_ai_section_links_opencode_instructions_in_the_config_directory(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+setup_codex() { return 0 }
+setup_antigravity_cli() { return 0 }
+setup_summarize() { return 0 }
+''')
+        for name in ("commands", "skills"):
+            (self.home / ".agents" / name).mkdir(parents=True)
+        seed = repo / "prv/.summarize/config.json"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("{}\n")
+        shared = repo / ".codex/AGENTS.md"
+        shared.parent.mkdir()
+        shared.write_text("shared instructions\n")
+        package = repo / ".opencode"
+        package.mkdir()
+        (package / "AGENTS.md").symlink_to(os.readlink(ROOT / ".opencode/AGENTS.md"))
+        config = self.home / ".config/opencode"
+        config.mkdir(parents=True)
+        (config / "opencode.jsonc").write_text("{}\n")
+
+        def run_ai():
+            return subprocess.run(
+                ["zsh", str(repo / "install"), "--section", "ai"],
+                env={**self.env, "DOTFILES_STOW_CONFIRM_APPLY": "1"}, cwd=repo,
+                text=True, capture_output=True, timeout=10,
+            )
+
+        target = config / "AGENTS.md"
+        for _ in range(2):
+            result = run_ai()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(target.is_symlink())
+            self.assertEqual(target.resolve(strict=True), shared)
+        self.assertEqual((config / "opencode.jsonc").read_text(), "{}\n")
+        self.assertFalse((self.home / ".opencode/AGENTS.md").is_symlink())
+
+        target.unlink()
+        target.write_text("local instructions\n")
+        conflict = run_ai()
+        self.assertNotEqual(conflict.returncode, 0, conflict.stdout + conflict.stderr)
+        self.assertEqual(target.read_text(), "local instructions\n")
+
     def make_fixture(self, extra):
         repo = self.home / "fixture"
         (repo / ".zsh").mkdir(parents=True, exist_ok=True)

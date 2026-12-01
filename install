@@ -869,11 +869,12 @@ setup_codex() {
   install_with_stow -d "$HOME_DIR/.agents" -t "$HOME_DIR/.codex/commands" commands
 }
 
-# Function to setup OpenCode configuration via stow.
-# Uses stow to link .opencode contents (commands) into ~/.opencode/.
+# Stow global instructions into OpenCode's default config directory.
 setup_opencode() {
+  local target_dir="$CONFIG_DIR/opencode"
+  require_real_directory_path "$target_dir" || return 1
   mkdir -p "$HOME_DIR/.opencode/commands"
-  setup_ai_tool "OpenCode" "$HOME_DIR/.opencode" ".opencode" \
+  setup_ai_tool "OpenCode" "$target_dir" ".opencode" \
     --ignore='node_modules' \
     --ignore='package\.json' \
     --ignore='package-lock\.json' \
