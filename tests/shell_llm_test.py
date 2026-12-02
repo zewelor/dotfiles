@@ -175,7 +175,7 @@ fi
 ''')
                 stat.chmod(0o755)
                 env = dict(os.environ, PATH=f"{base}:{os.defpath}", TEST_EXIT_CODE=str(exit_code),
-                           TEST_FS_TYPE=fs_type)
+                           TEST_FS_TYPE=fs_type, HC_TERMINAL_ID="t1")
                 env.pop("TMPDIR", None)
                 if override:
                     custom = base / "custom temp"
@@ -217,13 +217,17 @@ codex 'prompt with spaces' --model fixture
                     self.assertEqual(directory.parent, workspace)
                     self.assertFalse(directory.exists())
 
-    def test_stopped_codex_returns_to_the_prompt_and_can_be_resumed(self):
+    def test_codex_preserves_job_control_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             client = base / "codex"
             client.write_text('''#!/bin/sh
 printf '%s\\n' "$$" > client.pid
 touch "$TMPDIR/artifact"
+if [ "${1:-}" = interrupt ]; then
+    printf 'client waiting\\n'
+    exec sleep 15
+fi
 kill -STOP "$$"
 printf 'client resumed\\n'
 exit 23
@@ -241,17 +245,18 @@ mktemp() { command mktemp -d "$PWD/${2:t}"; }
 source "$TEST_ROOT/.zsh/_after_local/ai-clients.zsh"
 ''')
             env = dict(os.environ, PATH=f"{base}:{os.defpath}", ZDOTDIR=tmp,
-                       ZSH_CACHE_DIR=tmp, TEST_ROOT=str(ROOT), LC_ALL="C")
+                       ZSH_CACHE_DIR=tmp, TEST_ROOT=str(ROOT), LC_ALL="C",
+                       HC_TERMINAL_ID="t1")
             env.pop("TMPDIR", None)
             shell_pid, terminal = pty.fork()
             if shell_pid == 0:
                 os.chdir(tmp)
                 os.execve("/usr/bin/zsh", ["zsh", "-d", "-i"], env)
 
-            def read_prompt():
+            def read_until(marker=b"codex-probe> "):
                 output = b""
                 deadline = time.monotonic() + 5
-                while b"codex-probe> " not in output:
+                while marker not in output:
                     remaining = max(0, deadline - time.monotonic())
                     self.assertTrue(select.select([terminal], [], [], remaining)[0], output)
                     chunk = os.read(terminal, 4096)
@@ -260,12 +265,24 @@ source "$TEST_ROOT/.zsh/_after_local/ai-clients.zsh"
                 return output
 
             try:
-                read_prompt()
+                read_until()
                 os.write(terminal, b"codex\n")
-                self.assertIn(b"suspended", read_prompt())
+                suspended = read_until()
+                self.assertIn(b"suspended", suspended)
+                self.assertIn(b"\x1b]11;#ffffff\x07", suspended)
+                self.assertNotIn(b"\x1b]111\x07", suspended)
                 self.assertEqual(len(list(base.glob("codex.*/artifact"))), 1)
                 os.write(terminal, b"fg\n")
-                self.assertIn(b"client resumed", read_prompt())
+                resumed = read_until()
+                self.assertIn(b"client resumed", resumed)
+                self.assertNotIn(b"\x1b]111\x07", resumed)
+                self.assertEqual(list(base.glob("codex.*")), [])
+                os.write(terminal, b'unset HC_TERMINAL_ID; codex interrupt; print -r -- "client exit=$?"\n')
+                self.assertNotIn(b"\x1b]11;", read_until(b"client waiting"))
+                os.write(terminal, b"\x03")
+                interrupted = read_until()
+                self.assertNotIn(b"\x1b]111\x07", interrupted)
+                self.assertIn(b"client exit=130", interrupted)
                 self.assertEqual(list(base.glob("codex.*")), [])
             finally:
                 pid_file = base / "client.pid"

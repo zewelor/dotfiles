@@ -13,6 +13,11 @@ _ai_create_tmp_workspace() {
 if has codex; then
   if (( ! ${+aliases[codex]} && ! ${+functions[codex]} )); then
     function codex {
+      # Give Codex a light background in interactive Herdr 2 panes.
+      if [[ -n ${HC_TERMINAL_ID:-} && -t 0 && -t 1 ]]; then
+        printf '\033]11;#ffffff\007'
+      fi
+
       if [[ -n "${TMPDIR:-}" ]]; then
         TMPDIR="$TMPDIR" command codex "$@"
         return $?
@@ -31,6 +36,9 @@ if has codex; then
           *)
             result=0
             # Run directly in this shell function so Zsh can manage the foreground job.
+            # Let cleanup run when Ctrl+C interrupts the foreground job.
+            setopt localoptions localtraps
+            trap ':' INT
             TMPDIR="$tmpdir" command codex "$@" || result=$?
             ;;
         esac
