@@ -3,3 +3,4 @@ __pycache__/
 .nvimlog
 .antigravitycli/*.json
 .config/mise/config.local.toml
+/.config/herdr/.config.toml.gpui-lock

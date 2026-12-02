@@ -9,6 +9,7 @@ tests
 Makefile
 ^/\.pytest_cache  # local test cache; never stow into $HOME
 ^/\.nvimlog  # Neovim runtime log; never stow into $HOME
+^/\.config/herdr/\.config\.toml\.gpui-lock$  # Herdr GUI runtime lock
 ^/\.agy-staff(?:/|$)  # AGY job state; never stow into $HOME
 .*\.md
 .local
