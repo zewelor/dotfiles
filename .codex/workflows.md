@@ -2,8 +2,15 @@
 
 ## Deferred follow-ups
 
-- Use the agreed or schedule-derived date. Ask if it is unknown. Reuse an
-  existing task when available.
+- Use the destination the user requests. Otherwise, track agreed project work
+  in Linear. Update the existing issue or create a Backlog issue. Record the
+  conditions for starting and closing it. Set a due date only for a real
+  deadline. Follow [Linear issues](#linear-issues) before writing.
+- Use Google Tasks for personal tasks and reminders tied to an agreed date or
+  scheduled event. If the project work is in Linear, add a linked Google Task
+  only when a separate reminder is needed.
+- Reuse an existing Google Task when available. For a reminder, use the agreed
+  or schedule-derived date. Ask for the date only when needed to schedule it.
 - Give the task a clear title. In the notes, record the current state, affected
   resources or repository, next steps, completion and cleanup prerequisites,
   canonical links, and the verified session ID and full resume command when

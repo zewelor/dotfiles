@@ -68,9 +68,8 @@ required evidence and report conflicts. Delegation never expands authorization.
 
 ## Follow-through
 
-- When verification, confirmation or cleanup must wait for a date or event,
-  finish available work and use `$gog` to create or update a Google Task without
-  extra approval. Follow [deferred follow-ups](workflows.md#deferred-follow-ups).
+- When agreed work remains for later, finish what is available and follow
+  [deferred follow-ups](workflows.md#deferred-follow-ups) to record it.
   A reminder never authorizes destructive work or bypasses prerequisites.
 - At the end of the agreed scope, reconcile the Linear issue the user identified.
   Mark it Done only after verifying all acceptance criteria. Get approval before
