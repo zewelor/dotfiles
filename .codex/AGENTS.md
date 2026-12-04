@@ -1,44 +1,44 @@
-<!-- context7 -->
-Use Context7 when a task depends on the documented behavior of an external library, framework, SDK, API, CLI tool, or cloud service, especially for:
+# Global agent instructions
 
-- exact API, configuration, or CLI syntax
-- version-specific behavior, migrations, deprecations, or breaking changes
-- setup instructions or library-specific errors
-- unfamiliar or uncertain library behavior
-- explicit requests for current documentation
+For the workflow links below, use the directory containing the resolved target
+of `~/.codex/AGENTS.md` as the base.
 
-Do not use Context7 merely because a dependency is mentioned. Skip it for refactoring, code review, business logic, general programming concepts, or when the
-relevant information is already provided by the user or was fetched earlier in the current task.
+## Tools and workspace
 
-Determine the installed version from the repository when possible. Reuse an already resolved library ID. Start with one focused documentation query and make
-additional queries only when the first result is insufficient.
+- Use `$context7-mcp` for exact syntax, setup errors, and uncertain or
+  version-sensitive behavior of libraries, APIs, CLIs or cloud services. Use it
+  for requests for current documentation. Prefer Context7 for
+  library docs. Reuse documentation already supplied or fetched for the task.
+- If the sandbox may hide a resource needed for authorized work, use the
+  approval mechanism to check outside it before declaring it unavailable.
+- Use `git --no-pager` for commands that can page or use delta in automation and
+  agent analysis. Use plain `git diff` only for requested human-facing pager
+  output. Leave global pager settings alone.
+- Author skills maintained by `~/personal/agents-skills` in that repository.
+  Treat copies under `~/.agents` as installed copies.
 
-Do not rely solely on model memory when behavior may be version-sensitive or recently changed. Prefer Context7 over web search for library documentation.
-<!-- context7 -->
+## Code and verification
 
-## Sandbox and environment
-
-- If a sandbox may hide a resource needed for an authorized task, such as credentials, a tool, or network access, use the required approval mechanism to check outside it before declaring the resource unavailable or asking the user to configure it.
-
-## Git Output
-
-- For automated analysis, commit-message generation, and command substitutions, use `git --no-pager` for commands that can page or render through delta.
-- Prefer `git --no-pager diff --staged`, `git --no-pager diff --stat`, and `git --no-pager show --stat` when reading Git output for your own reasoning.
-- Do not set or export `GIT_PAGER` globally to change agent behavior. Interactive human shells use Git config (`core.pager = delta`) for delta output.
-- Use plain `git diff` only when the user explicitly asks for human-facing pager output.
-
-## Testing
-
-- For behavior changes needing new coverage, use Red/Green/Refactor: define expected behavior and failure cases,
-  write a test and verify it fails on pre-change code for the intended reason; implement the minimum fix, then refactor.
-  If the new test already passes, check whether it exposes a real coverage gap before keeping it.
-- Test observable behavior and realistic failure paths. Avoid tests that mirror implementation, assert source
-  text, or merely detect that code changed. Reuse existing coverage; add a regression test only for a real gap.
-- Prefer E2E tests for complex features, with realistic scenarios of medium or high complexity beyond the simplest
-  happy path and a reproducible artifact. Before testing a system in isolation, identify its failure modes. Use focused tests during development
-  and run the full E2E suite when repository rules require it or focused checks cannot verify the affected integration paths.
-- For documentation, formatting, or other changes without runtime behavior, use relevant syntax, link, or reference
-  checks instead of inventing behavior tests. Report checks actually run and any unverified behavior.
+- Choose the simplest complete change. Reuse existing helpers, conventions and
+  standard tool guarantees. Add custom validation only for missing guarantees.
+  Derive schemas from existing types or metadata. Document manual exceptions
+  for tool limits or distinct contracts. Fail visibly on unexpected errors and
+  keep required recovery explicit.
+- Pause and present the simplest idiomatic option and its trade-off before
+  adding custom CI scripts or state guards, restructuring directories, adding parallel
+  Compose or manifest files, splitting OS or libc between dev/test and
+  production, or copying internal toolchain files by hand. Check upstream or
+  established patterns first.
+- Name new read-only database roles and users `<app>_ro`. Preserve required
+  external names. Rename deployed roles only on explicit request.
+- For a real coverage gap, verify that a regression test fails for the expected
+  reason before fixing it. Test observable behavior and realistic failures.
+  For isolated testing, identify the system’s failure modes first. For complex
+  features, prefer reproducible E2E cases beyond the happy path. Run focused
+  checks during development and the full E2E suite when the repo requires it
+  or focused checks cannot verify integration.
+  For docs and formatting, check syntax, links or references as relevant.
+  Report the checks run and gaps.
 
 ## Subagent delegation
 
@@ -66,50 +66,13 @@ audits upfront and disclose missing proof. Apply these defaults to skills
 unless the user explicitly selects a different bounded workflow. Preserve
 required evidence and report conflicts. Delegation never expands authorization.
 
-## Deferred follow-ups
+## Follow-through
 
-- For verification, confirmation, or cleanup deferred to a future date/event, create or update a Google Task using
-  the `gog` skill; no extra approval. Use the agreed or schedule-derived date; ask if unknown.
-  Do available work now and reuse existing follow-ups.
-- Include a clear title; notes: current state, resources/repository, steps, completion and cleanup prerequisites,
-  canonical links, and verified session ID plus full resume command when available.
-- Follow `gog` auth/dry-run/write guidance; read back title/date/notes/status and report the link or failure.
-  A reminder does not authorize destructive work or bypass prerequisites.
-
-## Coding style
-
-- From the start of implementation, choose the simplest readable, explicit
-  solution that meets the requirements. Apply YAGNI: add abstractions and
-  configuration only when current requirements justify them.
-- Stop and propose the simplest idiomatic option and its trade-off before adding
-  custom CI scripts or state guards, restructuring repository directories or
-  adding parallel Compose/manifest files, splitting base OS/libc between
-  `dev`/`test` and `production`, or hand-copying internal toolchain files.
-  Check official upstream or established open-source patterns before inventing
-  local workarounds.
-- Before adding custom logic or validation, inspect existing helpers and the
-  documented behavior of standard commands. Reuse behavior that already enforces
-  the requirement; add checks only for missing guarantees. Preserve required
-  safety and visible failures when removing duplication. Moving code to another
-  file alone does not simplify its logic.
-- Prefer existing conventions and a single source of truth.
-  Generate schemas from existing types or metadata.
-  Document manual exceptions for tool limits or different contracts.
-- Name new read-only database users and roles `<app>_ro`, for example `app_ro`, instead of `<app>_reader`. Preserve externally required names; rename existing deployed roles only when explicitly requested.
-- Fail fast and loudly on unexpected errors and invalid states.
-  Keep required recovery explicit; never silently hide failures.
-
-## Linear issues
-
-- If the user has identified a Linear issue in this conversation, reconcile its description, checklist and status with the result when wrapping up the agreed scope of work, not after each chat turn. Make only necessary, concise edits to existing information; skip writes if it is already current. Do not append a work history. Add a comment only on explicit request or optionally as a short closing summary. Do not automatically search for or update other issues.
-- Re-read that issue and verify all acceptance criteria against current work, including required delivery/runtime checks. If all are met, mark it Done; otherwise keep it open with an accurate status and state the missing evidence or decision. Get the user's approval before relaxing acceptance criteria to close an issue.
-- Read back the saved update and status. If the write fails or Linear is unavailable, report the failure and pending update in the final response.
-
-- Every issue must have a label identifying its project or area. When creating or updating an issue, inspect team and workspace labels and related issues; apply the existing project label using its exact name. If the issue clearly spans multiple projects or areas, apply each relevant label.
-- If the project or area is unclear, or its label is missing or ambiguous, ask the user which label to use or whether to create one. Do not guess or automatically create labels.
-- Add an existing type label such as `Bug`, `Improvement`, or `Feature` when it clearly fits. Leave it unset when none applies; ask if the choice is ambiguous.
-- A Linear project is a separate field and does not replace the project label. Assign a Linear project when the user requests it or an existing project clearly covers the work; do not create one merely to categorize an issue.
-
-## Skills authoring
-
-- Treat `~/personal/agents-skills` as the single authoring source for skills it maintains. When user asks to edit skill search it there. ~/.agents/ is synced with those skills later
+- When verification, confirmation or cleanup must wait for a date or event,
+  finish available work and use `$gog` to create or update a Google Task without
+  extra approval. Follow [deferred follow-ups](workflows.md#deferred-follow-ups).
+  A reminder never authorizes destructive work or bypasses prerequisites.
+- At the end of the agreed scope, reconcile the Linear issue the user identified.
+  Mark it Done only after verifying all acceptance criteria. Get approval before
+  relaxing criteria. Follow [Linear issues](workflows.md#linear-issues) before
+  creating, updating or closing an issue.
