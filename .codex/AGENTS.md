@@ -5,10 +5,10 @@ of `~/.codex/AGENTS.md` as the base.
 
 ## Tools and workspace
 
-- Use `$context7-mcp` for exact syntax, setup errors, and uncertain or
-  version-sensitive behavior of libraries, APIs, CLIs or cloud services. Use it
-  for requests for current documentation. Prefer Context7 for
-  library docs. Reuse documentation already supplied or fetched for the task.
+- Use `$context7-mcp` when the user asks for current documentation or when an
+  unresolved question about a library, API, CLI, or cloud service affects the
+  task. Reuse available documentation and local evidence for the relevant
+  version when they answer the question.
 - If the sandbox may hide a resource needed for authorized work, use the
   approval mechanism to check outside it before declaring it unavailable.
 - Use `git --no-pager` for commands that can page or use delta in automation and
@@ -29,14 +29,12 @@ of `~/.codex/AGENTS.md` as the base.
   Compose or manifest files, splitting OS or libc between dev/test and
   production, or copying internal toolchain files by hand. Check upstream or
   established patterns first.
-- For a real coverage gap, verify that a regression test fails for the expected
-  reason before fixing it. Test observable behavior and realistic failures.
-  For isolated testing, identify the system’s failure modes first. For complex
-  features, prefer reproducible E2E cases beyond the happy path. Run focused
-  checks during development and the full E2E suite when the repo requires it
-  or focused checks cannot verify integration.
-  For docs and formatting, check syntax, links or references as relevant.
-  Report the checks run and gaps.
+- Add regression tests for real gaps. Verify they fail for the expected reason
+  before fixing. Test observable behavior and realistic failures. Identify
+  failure modes before isolated testing. Prefer reproducible E2E beyond the
+  happy path for complex features. Run focused checks during development and
+  full E2E if the repo requires it or focused checks cannot verify integration.
+  For docs and formatting, check syntax, links or references. Report checks and gaps.
 
 ## Subagent delegation
 
