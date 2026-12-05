@@ -29,8 +29,6 @@ of `~/.codex/AGENTS.md` as the base.
   Compose or manifest files, splitting OS or libc between dev/test and
   production, or copying internal toolchain files by hand. Check upstream or
   established patterns first.
-- Name new read-only database roles and users `<app>_ro`. Preserve required
-  external names. Rename deployed roles only on explicit request.
 - For a real coverage gap, verify that a regression test fails for the expected
   reason before fixing it. Test observable behavior and realistic failures.
   For isolated testing, identify the system’s failure modes first. For complex
