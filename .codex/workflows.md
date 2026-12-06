@@ -38,5 +38,10 @@
   project when requested or when an existing project clearly covers the work. Keep the
   project label when assigning the project field. Leave the field unset if
   assigning it would require creating a project solely for categorization.
-- Read back the saved update and status. Report any failed write or unavailable
-  Linear access with the pending update.
+- When discovering Linear tools, list names first and read only the schemas
+  for the operations you need.
+- Read back the intended fields and status after a write. If the response is
+  an error or ambiguous, reread the issue before retrying or reporting failure.
+  Treat matching fields as saved. If the readback is unavailable, report the
+  pending update as unverified. Report confirmed write failures with the
+  pending update.
