@@ -1,0 +1,4 @@
+vendor: OpenAI
+model: gpt-6-luna
+thinking: low
+ytDlpArgs: "--sub-langs .+-orig$"

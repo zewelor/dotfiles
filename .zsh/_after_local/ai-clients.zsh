@@ -100,3 +100,8 @@ if has agy; then
   has agyc || alias agyc='agy -c'
   has agyi || alias agyi='agy -i'
 fi
+
+if has fabric; then
+  alias yt_summarize='fabric --stream --pattern youtube_summary --transcript-with-timestamps --youtube'
+  alias yt_wisdom='fabric --stream --pattern extract_wisdom --youtube'
+fi
