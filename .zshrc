@@ -224,10 +224,6 @@ function cdls() {
   cd -- "$dir"
 }
 
-zinit light-mode wait"2" lucid from"gh-r" sbin"just" \
-  atclone"JUST_COMPLETE=zsh ./just > _just" atpull"%atclone" \
-  for @casey/just
-
 if has "tmuxinator" || (has "mise" && mise which tmuxinator &>/dev/null); then
   mux() {
     command tmuxinator "$@"
@@ -1113,7 +1109,7 @@ _lazy_tab_complete() {
   # After first run, replace TAB back to normal (so this runs only once)
   bindkey '^I' expand-or-complete
 
-  zle .expand-or-complete
+  zle expand-or-complete
 }
 zle -N _lazy_tab_complete
 bindkey '^I' _lazy_tab_complete
