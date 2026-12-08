@@ -1,17 +1,14 @@
 [tools]
 usage = "latest"
+just = "latest"
 ruby = "latest"
 go = "latest"
 "gem:tmuxinator" = { version = "latest", source = "https://rubygems.org/" }
 github-cli = "latest"
-yt-dlp = { version = "latest", rename_exe = "yt-dlp" }
 kubectl = "latest"
-"npm:@steipete/summarize" = "latest"
 "npm:ctx7" = "latest"
-"npm:@tobilu/qmd" = "latest"
 "npm:agent-browser" = { version = "latest", npm_args = "--ignore-scripts=false" }
 opencode = "latest"
-"github:zewelor/sourcetap" = { version = "latest", github_attestations = "false" }
 yq = "latest"
 "github:openclaw/gogcli" = "latest"
 
@@ -25,18 +22,13 @@ yq = "latest"
 "go:golang.org/x/tools/cmd/goimports" = { version = "latest", install_env = { GOTOOLCHAIN = "local" } } # Go imports and gofmt formatting
 "aqua:mvdan/gofumpt" = "latest" # Stricter Go formatting
 "aqua:JohnnyMorganz/StyLua" = "latest" # Lua formatting
-"aqua:mvdan/sh" = "latest" # sh/bash/Zsh formatting (>=3.13.1)
+shfmt = "latest" # sh/bash/Zsh formatting (>=3.13.1)
 "aqua:reteps/dockerfmt" = "latest" # Dockerfile and embedded RUN shell formatting
 "aqua:dprint/dprint" = "latest" # Project formatting and global Oxc defaults (>=0.64.3)
 
 [env]
 # Prevent agy's self-updater from overwriting mise-managed installs.
 AGY_CLI_DISABLE_AUTO_UPDATE = "true"
-
-[settings]
-minimum_release_age_excludes = [
-  "github:zewelor/sourcetap",
-]
 
 [settings.github]
 oauth_client_id = "Iv23liMVZDhJCr7NWnEw"
