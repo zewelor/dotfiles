@@ -102,6 +102,72 @@ if has agy; then
 fi
 
 if has fabric; then
-  alias yt_summarize='fabric --stream --pattern youtube_summary --transcript-with-timestamps --youtube'
-  alias yt_wisdom='fabric --stream --pattern extract_wisdom --youtube'
+  _ai_fabric_youtube() {
+    setopt localoptions pipefail
+    local pattern="$1" url="${2:-}" option track
+    if [[ -z "$url" ]]; then
+      print -u2 -r -- "Expected a YouTube URL."
+      return 2
+    fi
+    shift 2
+
+    local -a args=(--stream)
+    if [[ -n "$pattern" ]]; then
+      args+=(--pattern "$pattern")
+    fi
+    if [[ "$pattern" == youtube_summary ]]; then
+      args+=(--transcript-with-timestamps)
+    fi
+    args+=(--youtube "$url" "$@")
+
+    case "$url" in
+      -h|--help|--version) command fabric "$url" "$@"; return ;;
+      *[?\&]v=*|*youtu.be/*|*/(live|shorts|embed|v|e)/*) ;;
+      *[?\&]list=*) command fabric "${args[@]}"; return ;;
+    esac
+    for option in "$@"; do
+      case "$option" in
+        --yt-dlp-args|--yt-dlp-args=*|-g*|--language|--language=*|--config|--config=*|--playlist|--comments|--metadata|--visual|-h|--help|--version)
+          command fabric "${args[@]}"
+          return
+          ;;
+      esac
+    done
+
+    # yt-dlp marks original audio formats with preference 10. Its inferred language
+    # can come from the first dubbed caption when YouTube offers several -orig tracks.
+    track=$(command yt-dlp --simulate --no-playlist --no-warnings --ignore-no-formats-error --dump-single-json -- "$url" |
+      command jq -r '
+        def tracks: (. // {}) | keys_unsorted | map(select(test("\\A[A-Za-z0-9]+(-[A-Za-z0-9]+)*\\z")));
+        (.subtitles | tracks) as $manual
+        | (.automatic_captions | tracks) as $automatic
+        | ($automatic | map(select(endswith("-orig")))) as $original
+        | (first(.formats[]? | select(.language_preference == 10) | .language)
+            // (if ($original | length) < 2 then .language else null end)
+            // "") as $audio
+        | [
+            ($manual[] | select(. == $audio)),
+            ($original[] | select(. == ($audio + "-orig"))),
+            ($automatic[] | select(. == $audio)),
+            (if ($original | length) == 1 then $original[0] else empty end),
+            $manual[],
+            ($original[] | select(. == "en-orig")),
+            $original[],
+            $automatic[]
+          ][0] // empty
+      ') || {
+      print -u2 -r -- "Could not inspect YouTube subtitles for $url"
+      return 1
+    }
+    if [[ -z "$track" ]]; then
+      print -u2 -r -- "No YouTube subtitles found for $url"
+      return 1
+    fi
+
+    command fabric "${args[@]}" "--yt-dlp-args=--sub-langs ^${track}$ --write-subs --ignore-no-formats-error"
+  }
+
+  alias yt_summarize='_ai_fabric_youtube youtube_summary'
+  alias yt_extract="_ai_fabric_youtube ''"
+  alias yt_wisdom='_ai_fabric_youtube extract_wisdom'
 fi
