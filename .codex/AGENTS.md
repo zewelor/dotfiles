@@ -15,7 +15,8 @@ of `~/.codex/AGENTS.md` as the base.
   agent analysis. Use plain `git diff` only for requested human-facing pager
   output. Leave global pager settings alone.
 - Author skills maintained by `~/personal/agents-skills` in that repository.
-  Treat copies under `~/.agents` as installed copies.
+  Follow its `AGENTS.md` to locate the source skill. Treat copies under
+  `~/.agents` and the Codex plugin cache as installed copies.
 
 ## Code and verification
 
