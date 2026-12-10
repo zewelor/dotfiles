@@ -48,12 +48,6 @@ exit "${TEST_NVIM_EXIT:-0}"
         self.write_tool("tree-sitter", 'echo "tree-sitter 0.26.1"\n')
         self.write_tool("dprint", '''
 printf '%s|%s|%s|%s\\n' "$*" "$DPRINT_CONFIG_DIR" "$DPRINT_CACHE_DIR" "$PWD" >> "$TEST_DPRINT_LOG"
-if [ "$1 $2" = 'config update' ]; then
-  [ "${TEST_DPRINT_UPDATE_EXIT:-0}" = 0 ] || exit "$TEST_DPRINT_UPDATE_EXIT"
-  config="$DPRINT_CONFIG_DIR/dprint.jsonc"
-  updated=$(sed 's/oxc@[^"]*/oxc@0.99.0/' "$config")
-  printf '%s\\n' "$updated" > "$config"
-fi
 exit "${TEST_DPRINT_EXIT:-0}"
 ''')
         # These deliberately fail if maintenance tries to invoke runtimes that are
@@ -167,7 +161,7 @@ exit "${TEST_DPRINT_EXIT:-0}"
         self.assertFalse(self.mise_log.exists())
 
 
-    def test_global_formatter_install_preserves_config_and_update_changes_repo_pin(self):
+    def test_global_formatter_maintenance_prepares_cache_without_changing_repo_pin(self):
         self.profile("desktop")
         self.base_config()
         directory = self.home / ".config/dprint"
@@ -177,29 +171,12 @@ exit "${TEST_DPRINT_EXIT:-0}"
             result = self.run_helper(mode=mode)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue(config.is_symlink())
-            if mode == "update":
-                self.assertIn(b"npm:@dprint/oxc@0.99.0", self.repo_config.read_bytes())
-                self.assertNotEqual(self.repo_config.read_bytes(), original)
-            else:
-                self.assertEqual(self.repo_config.read_bytes(), original)
+            self.assertEqual(self.repo_config.read_bytes(), original)
         commands = [line.split("|")[0] for line in self.dprint_log.read_text().splitlines()]
-        self.assertEqual(commands, ["install --global", "install --global",
-                                    "config update --global", "install --global"])
+        self.assertEqual(commands, ["install --global"] * 3)
         for line in self.dprint_log.read_text().splitlines():
             self.assertEqual(line.split("|")[1:], [str(directory),
                 str(self.home / ".cache/dprint/cache"), str(self.home)])
-
-    def test_global_formatter_update_failure_stops_before_cache_and_neovim(self):
-        self.profile("desktop")
-        self.base_config()
-        original = self.repo_config.read_bytes()
-        self.env["TEST_DPRINT_UPDATE_EXIT"] = "42"
-        result = self.run_helper(mode="update")
-        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
-        self.assertFalse(self.log.exists())
-        self.assertEqual(self.repo_config.read_bytes(), original)
-        commands = [line.split("|")[0] for line in self.dprint_log.read_text().splitlines()]
-        self.assertEqual(commands, ["config update --global"])
 
     def test_global_formatter_missing_config_fails_without_creating_a_copy(self):
         self.profile("desktop")

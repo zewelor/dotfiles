@@ -1,5 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>zewelor/renovate-config//presets/dprint"],
   "timezone": "Europe/Lisbon",
   "customManagers": [
     {
