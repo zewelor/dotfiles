@@ -24,7 +24,7 @@ yq = "latest"
 "aqua:JohnnyMorganz/StyLua" = "latest" # Lua formatting
 shfmt = "latest" # sh/bash/Zsh formatting (>=3.13.1)
 "aqua:reteps/dockerfmt" = "latest" # Dockerfile and embedded RUN shell formatting
-"aqua:dprint/dprint" = "latest" # Project formatting and global Oxc defaults (>=0.64.3)
+"packslip:dprint/dprint" = "latest" # Project formatting and global Oxc defaults (packslip >=0.65.0)
 
 [env]
 # Prevent agy's self-updater from overwriting mise-managed installs.
