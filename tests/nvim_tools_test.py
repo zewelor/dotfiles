@@ -8,13 +8,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 EXPECTED_AQUA_TOOLS = {
+    "aqua:tree-sitter/tree-sitter",
     "aqua:mrjosh/helm-ls",
     "aqua:astral-sh/ruff",
     "aqua:tamasfe/taplo",
     "aqua:artempyanykh/marksman",
     "aqua:mvdan/gofumpt",
     "aqua:JohnnyMorganz/StyLua",
-    "aqua:mvdan/sh",
     "aqua:reteps/dockerfmt",
     "aqua:dprint/dprint",
 }
@@ -25,10 +25,10 @@ EXPECTED_GO_TOOLS = {
 
 
 class NeovimToolDeclarationsTest(unittest.TestCase):
-    def test_mise_config_declares_all_maintained_binaries_with_explicit_backends(self):
+    def test_mise_config_declares_all_maintained_binaries(self):
         config = tomllib.loads((ROOT / ".config/mise/config.toml").read_text())
         tools = config["tools"]
-        self.assertEqual(tools["aqua:tree-sitter/tree-sitter"], "0.26.1")
+        self.assertEqual(tools["shfmt"], "latest")
         self.assertNotIn("aqua:LuaLS/lua-language-server", tools)
         self.assertNotIn("aqua:google/yamlfmt", tools)
         self.assertNotIn("aqua:oxc-project/oxc/oxfmt", tools)
