@@ -317,21 +317,13 @@ class NeovimShfmtTest(unittest.TestCase):
                         self.assertEqual(output.read_text(), "if true; then\n" + unit + "echo yes\nfi\n")
                         self.assertEqual(source.read_text(), source_text)
 
-    def test_valid_zsh_dynamic_pattern_failure_is_visible_without_fallback(self):
-        source = 'value="*.zsh"\nprint -r -- "${~value}"\n'
+    def test_zsh_formatting_failure_is_visible_without_fallback(self):
+        source = "if true; then\n  print -r -- yes\n"
         with tempfile.TemporaryDirectory(prefix="nvim-shfmt-diagnostic-", dir=REVIEW_DIR) as directory:
             temp = Path(directory)
-            source_path = temp / "dynamic-pattern.zsh"
+            source_path = temp / "incomplete-if.zsh"
             output_path = temp / "after-format.zsh"
             source_path.write_text(source, encoding="utf-8")
-
-            syntax = subprocess.run(
-                [ZSH, "-f", "-n", str(source_path)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            self.assertEqual(syntax.returncode, 0, syntax.stdout + syntax.stderr)
 
             blocks, beautysh_log, notifications, mise_blocks = self.run_conform(
                 [
@@ -353,7 +345,7 @@ class NeovimShfmtTest(unittest.TestCase):
                 any(args[index:index + 2] == ["-ln", "zsh"] for index in range(len(args) - 1)),
                 f"shfmt was not explicitly given the Zsh dialect: {args!r}",
             )
-            self.assertFalse(beautysh_log.exists(), "Conform invoked beautysh after shfmt rejected valid Zsh")
+            self.assertFalse(beautysh_log.exists(), "Conform invoked beautysh after shfmt failed")
             self.assertEqual(output_path.read_text(encoding="utf-8"), source)
             diagnostics = "\n".join(notifications)
             self.assertIn("Formatter failed. See :ConformInfo for details", diagnostics)
