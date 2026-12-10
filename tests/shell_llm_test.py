@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Offline checks for AI client shortcuts and temporary workspaces."""
+import json
 import os
 from pathlib import Path
 import pty
@@ -97,6 +98,76 @@ octmp
             workspace = Path(result.stdout.strip())
             self.assertEqual(workspace.parent, Path(tmp))
             self.assertEqual((workspace / "artifact.txt").read_text(), "session output\n")
+
+
+class YouTubeShortcutTests(unittest.TestCase):
+    VIDEO = "https://www.youtube.com/watch?v=fixture&list=fixture"
+
+    def run_shortcut(self, shortcut, metadata, *args, video=VIDEO, probe_exit=0):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in (
+                ("yt-dlp", 'printf "%s\\n" "$TEST_VIDEO_METADATA"\nexit "$TEST_PROBE_EXIT"'),
+                ("fabric", 'printf "%s\\n" "$@"'),
+            ):
+                executable = Path(tmp) / name
+                executable.write_text(f"#!/bin/sh\n{body}\n")
+                executable.chmod(0o755)
+            return subprocess.run(
+                ["/usr/bin/zsh", "-f", "-c", f'''
+source "$1/.zsh/helpers.zsh"
+source "$1/.zsh/_after_local/ai-clients.zsh"
+shift
+eval '{shortcut} "$@"'
+''', "test", str(ROOT), video, *args],
+                env=dict(os.environ, PATH=f"{tmp}:{os.defpath}", TEST_VIDEO_METADATA=metadata,
+                         TEST_PROBE_EXIT=str(probe_exit)),
+                text=True, capture_output=True,
+            )
+
+    def test_selects_one_caption_track_per_video(self):
+        for shortcut, metadata, track, options in (
+            ("yt_wisdom", {"language": "bn", "automatic_captions": {"bn-orig": [], "en-orig": []}},
+             "en-orig", ["--pattern", "extract_wisdom"]),
+            ("yt_summarize", {"language": "en", "formats": [{"language": "nl", "language_preference": 10}],
+                              "automatic_captions": {"en-orig": [], "nl-orig": []}},
+             "nl-orig", ["--pattern", "youtube_summary", "--transcript-with-timestamps"]),
+            ("yt_extract", {"subtitles": {"live_chat": [], "invalid\n": [], "all": [], "pl": []}},
+             "all", []),
+        ):
+            with self.subTest(shortcut=shortcut):
+                result = self.run_shortcut(shortcut, json.dumps(metadata), "--model", "fixture")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "--stream", *options, "--youtube", self.VIDEO, "--model", "fixture",
+                    f"--yt-dlp-args=--sub-langs ^{track}$ --write-subs --ignore-no-formats-error",
+                ])
+
+    def test_explicit_options_bypass_caption_detection(self):
+        for option in ("--yt-dlp-args=--sub-langs nl-orig", "--playlist", "--metadata"):
+            with self.subTest(option=option):
+                result = self.run_shortcut("yt_wisdom", "invalid metadata", option)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "--stream", "--pattern", "extract_wisdom", "--youtube", self.VIDEO, option,
+                ])
+
+    def test_no_captions_reports_error_before_running_fabric(self):
+        result = self.run_shortcut("yt_wisdom", '{"subtitles":{"live_chat":[]}}')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("No YouTube subtitles found", result.stderr)
+
+    def test_playlist_url_goes_directly_to_fabric(self):
+        playlist = "https://www.youtube.com/watch?list=PLabc"
+        result = self.run_shortcut("yt_extract", "invalid metadata", video=playlist)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["--stream", "--youtube", playlist])
+
+    def test_failed_probe_reports_error_before_running_fabric(self):
+        result = self.run_shortcut("yt_wisdom", '{"subtitles":{"pl":[]}}', probe_exit=3)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Could not inspect YouTube subtitles", result.stderr)
 
 
 class CommitMessageTests(unittest.TestCase):
