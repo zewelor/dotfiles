@@ -14,13 +14,40 @@ trap '[[ -z "$temp_file" ]] || rm -f -- "$temp_file"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
 
-for tool in sourcetap gog opencode dockerfmt codex; do
+mise_shims_dir="${HOME:A}/.local/share/mise/shims"
+for tool in sourcetap gog opencode dockerfmt codex mise fabric just; do
   if ! command_path=$(whence -p "$tool"); then
     print -r -- "Skipping $tool: not found in PATH"
     continue
   fi
+  if [[ ${command_path:h:A} == "$mise_shims_dir" ]]; then
+    mise_bin_dirs=$(mise bin-paths)
+    # Omit an empty bin-paths result so it cannot add the current directory.
+    lookup_dirs=( ${(f)mise_bin_dirs} )
+    for dir in "${path[@]}"; do
+      [[ ${dir:A} == "$mise_shims_dir" ]] || lookup_dirs+=("$dir")
+    done
+    # Keep using the shim for available tools so mise still supplies their environment.
+    if ! path=("${lookup_dirs[@]}") whence -p "$tool" >/dev/null; then
+      print -r -- "Skipping $tool: mise shim has no available executable"
+      continue
+    fi
+  fi
   case "$tool" in
     opencode) args=(--completions zsh) ;;
+    just)
+      args=(JUST_COMPLETE=zsh "$command_path")
+      command_path=env
+      ;;
+    fabric)
+      fabric_version=$("$command_path" --version)
+      if [[ ! $fabric_version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
+        print -u2 -- "Unexpected fabric version: $fabric_version"
+        exit 1
+      fi
+      command_path=curl
+      args=(-fsSL --max-time 30 -- "https://raw.githubusercontent.com/danielmiessler/Fabric/v${fabric_version}/completions/_fabric")
+      ;;
     *)        args=(completion zsh) ;;
   esac
 
@@ -28,6 +55,13 @@ for tool in sourcetap gog opencode dockerfmt codex; do
   if ! "$command_path" "${args[@]}" > "$temp_file"; then
     print -u2 -- "Failed to generate $tool completion; keeping the previous file."
     exit 1
+  fi
+  if [[ $tool == fabric ]]; then
+    # Accept both --pattern=value and --pattern value in Zsh's _arguments.
+    sed -i "s/{-p,--pattern}'/{-p,--pattern=}'/" "$temp_file"
+  elif [[ $tool == just ]]; then
+    # The cache is autoloaded as _just. Run the generated handler on the first Tab.
+    sed -i 's/^compdef _clap_dynamic_completer_just just$/_clap_dynamic_completer_just "$@"/' "$temp_file"
   fi
   if [[ ! -s "$temp_file" ]] || ! /bin/zsh -f -n "$temp_file"; then
     print -u2 -- "Invalid $tool completion; keeping the previous file."

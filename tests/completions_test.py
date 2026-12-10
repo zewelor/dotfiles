@@ -66,6 +66,35 @@ printf '%s\\n' '#compdef {name}' '_{name}() {{ :; }}'
         self.assertIn("Updated dockerfmt", result.stdout)
         self.assertEqual(self.log.read_text().splitlines(), ["dockerfmt:completion zsh"])
 
+    def test_empty_mise_bin_paths_skip_stale_shims_for_multiple_tools(self):
+        shims = self.home / ".local" / "share" / "mise" / "shims"
+        shims.mkdir(parents=True)
+        self.env["PATH"] = f"{shims}:{self.env['PATH']}"
+        for tool in ("gog", "fabric"):
+            self.tool(tool, f"echo 'unexpected {tool} invocation' >&2\nexit 97\n")
+            shim = (self.bin / tool).rename(shims / tool)
+            shutil.copy(shim, self.home / tool)
+        self.tool("mise", '''case "$1" in
+  bin-paths) exit 0 ;;
+  completion) printf '%s\\n' '#compdef mise' ;;
+  *) exit 98 ;;
+esac
+''')
+        self.tool("just", '''[ "$JUST_COMPLETE" = zsh ] || exit 99
+printf '%s\\n' '#compdef just'
+''')
+        self.cache.mkdir(parents=True)
+        previous = self.cache / "_fabric"
+        previous.write_text("# existing Fabric completion\n")
+
+        result = self.refresh()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Skipping gog: mise shim has no available executable", result.stdout)
+        self.assertIn("Skipping fabric: mise shim has no available executable", result.stdout)
+        self.assertEqual(previous.read_text(), "# existing Fabric completion\n")
+        self.assertEqual((self.cache / "_just").read_text(), "#compdef just\n")
+
     def test_no_generators_preserves_cached_completion(self):
         (self.bin / "mkdir").symlink_to("/usr/bin/mkdir")
         self.env["PATH"] = str(self.bin)

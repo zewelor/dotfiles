@@ -122,9 +122,10 @@ files remain links to the repository.
 
 `./install` and `update-all` run `bin/update-shell-completions` after installing
 or updating tools. It generates static Zsh completions for installed Sourcetap,
-gog, OpenCode, dockerfmt, and Codex CLIs. Shell startup only registers cached files;
-it never launches these generators. Failed or invalid output leaves the previous
-completion file intact and returns an error.
+gog, OpenCode, dockerfmt, Codex, mise, and just CLIs. If Fabric is installed, the refresh
+downloads its Zsh completion from the matching release tag. Shell startup only
+registers cached files. A failed refresh leaves the previous completion file
+intact and returns an error.
 
 Refresh stops mise project discovery before the caller's directory, so invoking
 it from the dotfiles checkout does not load the checkout's desktop tool
