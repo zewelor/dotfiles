@@ -186,15 +186,6 @@ Validation uses `/usr/bin/python3` with Python 3.11+ (`tomllib`), without
 starting mise or Ruby. It runs when you invoke `make doctor` or `make verify`;
 it does not intercept direct mise commands.
 
-### Codex reverse-engineering agents
-
-The desktop Codex setup links `.codex/agents/` into `~/.codex/agents/` with
-Stow. It contains the `reverser` coordinator and `reverser_apk` and
-`reverser_ghidra` specialists. Their skills come from the separate
-`reverser@personal` plugin; Docker Compose and case data stay in the
-`llm_agents/reverser` runtime checkout. Start a new Codex session after linking
-the agents so Codex loads their definitions.
-
 ### Shell requirement (zsh)
 
 The `./install` script aborts if your **login shell** is not `zsh` to avoid the common “installed but nothing changed” confusion when the user stays in `bash` (e.g. on Raspberry Pi OS).

@@ -3,6 +3,11 @@
 For the workflow links below, use the directory containing the resolved target
 of `~/.codex/AGENTS.md` as the base.
 
+## Response style
+
+Lead with the answer. Make summaries understandable without relying on earlier
+messages, and explain project-specific labels before using them.
+
 ## Tools and workspace
 
 - Use `$context7-mcp` when the user asks for current documentation or when an
