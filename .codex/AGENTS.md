@@ -5,8 +5,8 @@ of `~/.codex/AGENTS.md` as the base.
 
 ## Response style
 
-Lead with the answer. Make summaries understandable without relying on earlier
-messages, and explain project-specific labels before using them.
+Make summaries understandable without relying on earlier messages, and explain
+project-specific labels before using them.
 
 ## Tools and workspace
 
@@ -25,16 +25,17 @@ messages, and explain project-specific labels before using them.
 
 ## Code and verification
 
-- Choose the simplest complete change. Reuse existing helpers, conventions and
-  standard tool guarantees. Add custom validation only for missing guarantees.
+- Reuse existing helpers, conventions and standard tool guarantees. Add custom
+  validation only for missing guarantees.
   Derive schemas from existing types or metadata. Document manual exceptions
   for tool limits or distinct contracts. Fail visibly on unexpected errors and
   keep required recovery explicit.
-- Pause and present the simplest idiomatic option and its trade-off before
+- Present the simplest idiomatic option and its trade-off before
   adding custom CI scripts or state guards, restructuring directories, adding parallel
   Compose or manifest files, splitting OS or libc between dev/test and
   production, or copying internal toolchain files by hand. Check upstream or
-  established patterns first.
+  established patterns first. Wait for the user's decision on that change
+  only. Continue independent authorized work.
 - Add regression tests for real gaps. Verify they fail for the expected reason
   before fixing. Test observable behavior and realistic failures. Identify
   failure modes before isolated testing. Prefer reproducible E2E beyond the
