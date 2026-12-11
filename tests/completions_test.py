@@ -66,14 +66,27 @@ printf '%s\\n' '#compdef {name}' '_{name}() {{ :; }}'
         self.assertIn("Updated dockerfmt", result.stdout)
         self.assertEqual(self.log.read_text().splitlines(), ["dockerfmt:completion zsh"])
 
-    def test_empty_mise_bin_paths_skip_stale_shims_for_multiple_tools(self):
+    def test_empty_mise_bin_paths_skip_or_bypass_stale_shims(self):
         shims = self.home / ".local" / "share" / "mise" / "shims"
-        shims.mkdir(parents=True)
-        self.env["PATH"] = f"{shims}:{self.env['PATH']}"
+        relocated = self.home / "mise-data"
+        (relocated / "shims").mkdir(parents=True)
+        shims.parent.parent.mkdir(parents=True)
+        shims.parent.symlink_to(relocated, target_is_directory=True)
+        custom_data = self.home / "custom-mise-data"
+        custom_shims = custom_data / "shims"
+        custom_shims.mkdir(parents=True)
+        self.env["MISE_DATA_DIR"] = str(custom_data)
+        self.env["PATH"] = f"{custom_shims}:{shims}:{self.env['PATH']}"
         for tool in ("gog", "fabric"):
             self.tool(tool, f"echo 'unexpected {tool} invocation' >&2\nexit 97\n")
             shim = (self.bin / tool).rename(shims / tool)
             shutil.copy(shim, self.home / tool)
+        (shims / "sourcetap").symlink_to(self.home / "missing-mise")
+        (shims / "opencode").symlink_to(self.home / "missing-mise")
+        self.good_tool("opencode")
+        self.tool("codex", 'echo "Stale Codex shim ran" >&2\nexit 97\n')
+        (self.bin / "codex").rename(custom_shims / "codex")
+        self.good_tool("codex")
         self.tool("mise", '''case "$1" in
   bin-paths) exit 0 ;;
   completion) printf '%s\\n' '#compdef mise' ;;
@@ -90,8 +103,13 @@ printf '%s\\n' '#compdef just'
         result = self.refresh()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Skipping gog: mise shim has no available executable", result.stdout)
-        self.assertIn("Skipping fabric: mise shim has no available executable", result.stdout)
+        for tool in ("gog", "fabric"):
+            self.assertIn(f"Warning: skipping {tool}", result.stderr)
+            self.assertIn(str(shims / tool), result.stderr)
+        for tool in ("sourcetap", "opencode"):
+            self.assertIn(f"Warning: ignoring dangling mise shim at {shims / tool}", result.stderr)
+        self.assertIn(str(custom_shims / "codex"), result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(), ["opencode:--completions zsh", "codex:completion zsh"])
         self.assertEqual(previous.read_text(), "# existing Fabric completion\n")
         self.assertEqual((self.cache / "_just").read_text(), "#compdef just\n")
 
@@ -107,6 +125,31 @@ printf '%s\\n' '#compdef just'
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()), ["_gog"])
         self.assertEqual(previous.read_text(), "# existing cached completion\n")
+
+    def test_refresh_uses_mise_linked_from_a_shim_when_mise_is_outside_path(self):
+        data_dir = self.home / "mise-data"
+        shims = data_dir / "shims"
+        shims.mkdir(parents=True)
+        managed = self.home / "managed-bin"
+        managed.mkdir()
+        self.good_tool("codex")
+        (self.bin / "codex").rename(managed / "codex")
+        mise = self.home / "mise-pinned"
+        mise.write_text('''#!/bin/sh
+case "$*" in
+  "bin-paths") printf '%s\\n' "$HOME/managed-bin" ;;
+  "completion zsh") printf '%s\\n' '#compdef codex' ;;
+  *) exit 99 ;;
+esac
+''')
+        mise.chmod(0o755)
+        (shims / "codex").symlink_to(mise)
+        self.env["MISE_DATA_DIR"] = str(data_dir)
+        self.env["PATH"] = f"{shims}:{self.env['PATH']}"
+
+        result = self.refresh()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.cache / "_codex").read_text(), "#compdef codex\n")
 
     def test_failure_preserves_previous_completion(self):
         for body in ["echo partial; exit 7\n", "exit 0\n", "echo 'broken() {'\n"]:

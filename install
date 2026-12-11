@@ -212,8 +212,8 @@ setup_private_submodule() {
   fi
 }
 
-# Dry-run every package, then apply under the single installation-wide gate.
-install_with_stow() {
+# Check a Stow target without applying changes.
+check_stow() {
   local stow_opts=("$@")
   local dry_run_output line
 
@@ -228,9 +228,13 @@ install_with_stow() {
       printf '%s\n' "$line" >&2
     fi
   done
+}
 
+# Dry-run every package, then apply under the single installation-wide gate.
+install_with_stow() {
+  check_stow "$@" || return $?
   [[ "$STOW_APPLY" == "true" ]] || return 1
-  stow "${stow_opts[@]}"
+  stow "$@"
 }
 
 # Function to force-refresh the font cache when fonts are (re)linked.
@@ -829,18 +833,11 @@ setup_user_systemd_units() {
   done
 }
 
-# Generic helper to set up an AI tool directory via stow.
-# Fails early if any subdirectory in the package already exists as a real
-# directory in the target (stow would descend into it instead of folding).
-setup_ai_tool() {
-  local name="$1"
-  local target_dir="$2"
-  local pkg="$3"
-  shift 3
+# Stow would descend into existing real directories instead of folding them.
+check_ai_tool_directories() {
+  local target_dir="$1" pkg="$2"
+  shift 2
   local extra_args=("$@")
-
-  print_banner "Setting up $name configuration..."
-  mkdir -p "$target_dir"
 
   local repo_pkg="$BASE_DIR/$pkg"
   if [[ -d "$repo_pkg" ]]; then
@@ -863,18 +860,44 @@ setup_ai_tool() {
       fi
     done
   fi
+}
 
-  install_with_stow -d "$BASE_DIR" -t "$target_dir" "${extra_args[@]}" "$pkg"
+# Generic helper to set up an AI tool directory via Stow.
+setup_ai_tool() {
+  local name="$1" target_dir="$2" pkg="$3"
+  shift 3
+  print_banner "Setting up $name configuration..."
+  mkdir -p "$target_dir"
+  check_ai_tool_directories "$target_dir" "$pkg" "$@" || return $?
+  install_with_stow -d "$BASE_DIR" -t "$target_dir" "$@" "$pkg"
+}
+
+check_codex_setup() {
+  local codex_home="$1" target="$1/commands"
+  while [[ ! -e "$target" && ! -L "$target" ]]; do
+    target="${target:h}"
+  done
+  if [[ ! -d "$target" ]]; then
+    echo "Error: $target must be a directory." >&2
+    return 1
+  fi
+  if [[ -d "$codex_home" && -d "$BASE_DIR/.codex" ]]; then
+    check_ai_tool_directories "$codex_home" .codex || return $?
+    check_stow -d "$BASE_DIR" -t "$codex_home" .codex || return $?
+  fi
+  if [[ -d "$codex_home/commands" ]]; then
+    check_stow -d "$HOME_DIR/.agents" -t "$codex_home/commands" commands || return $?
+  fi
 }
 
 # Function to setup Codex configuration via stow.
-# Uses stow to link .codex contents (scripts) into ~/.codex/.
+# Uses stow to link shared configuration and commands into a Codex home.
 setup_codex() {
-  mkdir -p "$HOME_DIR/.codex/commands"
-  setup_ai_tool "Codex" "$HOME_DIR/.codex" ".codex"
+  local codex_home="$1"
+  mkdir -p "$codex_home/commands"
+  setup_ai_tool "Codex" "$codex_home" ".codex"
 
-  # Stow shared agent commands into ~/.codex/commands/
-  install_with_stow -d "$HOME_DIR/.agents" -t "$HOME_DIR/.codex/commands" commands
+  install_with_stow -d "$HOME_DIR/.agents" -t "$codex_home/commands" commands
 }
 
 # Stow global instructions into OpenCode's default config directory.
@@ -892,13 +915,14 @@ setup_opencode() {
   install_with_stow -d "$HOME_DIR/.agents" -t "$HOME_DIR/.opencode/commands" commands
 }
 
-# Run from ~/.gemini. Antigravity can update this file with /learn.
-seed_antigravity_rules() (
+# Run from ~/.gemini. Return the managed link target when it needs migration.
+check_antigravity_rules() {
   local seed="$BASE_DIR/.gemini/GEMINI.md"
-  local rules=./GEMINI.md link_target='' shared_import tmp
+  local rules=./GEMINI.md shared_import
+  REPLY=''
   if [[ -L "$rules" ]]; then
-    link_target=$(readlink -- "$rules")
-    if [[ "${link_target:a}" != "$seed" || ! "$rules" -ef "$seed" ]]; then
+    REPLY=$(readlink -- "$rules") || return $?
+    if [[ "${REPLY:a}" != "$seed" || ! "$rules" -ef "$seed" ]]; then
       echo "Error: $PWD/GEMINI.md links to an unmanaged file. Preserve it as a regular file before retrying." >&2
       return 1
     fi
@@ -909,8 +933,18 @@ seed_antigravity_rules() (
         "$PWD" "$shared_import" >&2
       return 1
     fi
-    return 0
+  elif [[ -e "$rules" ]]; then
+    echo "Error: $PWD/GEMINI.md must be a regular file." >&2
+    return 1
   fi
+}
+
+# Run from ~/.gemini. Antigravity can update this file with /learn.
+seed_antigravity_rules() (
+  local seed="$BASE_DIR/.gemini/GEMINI.md" rules=./GEMINI.md REPLY link_target tmp
+  check_antigravity_rules || return $?
+  link_target="$REPLY"
+  [[ -n "$link_target" || ! -f "$rules" ]] || return 0
 
   tmp=$(mktemp -d ./.antigravity-rules.XXXXXX)
   trap 'rm -f -- "$tmp/new"; [[ -e "$tmp/previous" || -L "$tmp/previous" ]] || rmdir -- "$tmp"' EXIT
@@ -953,6 +987,163 @@ setup_antigravity_cli() (
     echo "Error: $skills_dir changed during setup." >&2
     return 1
   fi
+)
+
+codex_disabled_plugin_ids() {
+  local config="$1/config.toml"
+  [[ -e "$config" || -L "$config" ]] || return 0
+  /usr/bin/python3 - "$config" <<'PY'
+import sys
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Checking disabled Codex plugins requires system Python 3.11+ (tomllib).")
+
+try:
+    with open(sys.argv[1], "rb") as config:
+        plugins = tomllib.load(config).get("plugins", {})
+except (OSError, tomllib.TOMLDecodeError) as error:
+    sys.exit(f"Could not read Codex plugin preferences: {error}")
+for plugin_id, settings in plugins.items():
+    if isinstance(settings, dict) and settings.get("enabled") is False:
+        print(plugin_id)
+PY
+}
+
+codex_plugin_ids_to_keep() {
+  local client="$1" disabled="$2" inventory available plugin_skill plugin
+  shift 2
+  inventory=$("$client" plugin list --marketplace zewelor --available --json) || return $?
+  available=$(jq -r '.installed[].pluginId, .available[].pluginId' <<< "$inventory") || return $?
+  available+=$'\n'"$disabled"
+  for plugin_skill in "$@"; do
+    plugin="${plugin_skill%%/*}"
+    if ! grep -Fxq -- "$plugin@zewelor" <<< "$available"; then
+      echo "Error: Codex marketplace zewelor is missing $plugin. Run 'codex plugin marketplace upgrade zewelor' before retrying." >&2
+      return 1
+    fi
+  done
+  jq -r '.installed[].pluginId' <<< "$inventory" || return $?
+  print -r -- "$disabled"
+}
+
+setup_ai() (
+  local default_codex_home="$HOME_DIR/.codex"
+  local default_codex_dir
+  default_codex_dir=$(realpath -m -- "$default_codex_home") || return $?
+  local codex_home="${CODEX_HOME:-$default_codex_home}"
+  codex_home=$(realpath -m -- "$codex_home") || return $?
+  if [[ -n "${CODEX_HOME:-}" ]]; then
+    export CODEX_HOME="$codex_home"
+  fi
+
+  # Use global mise config for both executable resolution and plugin commands.
+  unset MISE_GLOBAL_CONFIG_FILE
+  cd -- "$HOME_DIR"
+  export MISE_CEILING_PATHS="${PWD:A}"
+
+  local -a reply
+  mise_shim_dirs
+  local -a shim_dirs=("${reply[@]:A}")
+  local -a path=("$HOME_DIR/.local/bin" "${reply[@]}" "$path[@]")
+  local -a plugin_skills=(engineering/guided-review infra/renovate-maintainer planning-and-writing/in-your-own-words)
+  typeset -U path
+  local REPLY codex_path agy_path
+  local repo="https://github.com/zewelor/agents-skills"
+  local marketplace_source='' codex_keep='' codex_disabled='' agy_inventory='' plugin_skill plugin
+
+  resolve_optional_tool_with_mise_shims codex || return $?
+  codex_path="$REPLY"
+  resolve_optional_tool_with_mise_shims agy || return $?
+  agy_path="$REPLY"
+  if [[ -n "$codex_path$agy_path" ]] && ! has jq; then
+    echo "Error: jq is required to set up agent plugins. Run make base first." >&2
+    return 1
+  fi
+
+  if [[ -n "$codex_path" ]]; then
+    local codex_dir="${codex_path:h:A}"
+    if (( ${shim_dirs[(Ie)$codex_dir]} )); then
+      # Use the environment mise gives the shim, including explicit unsets.
+      codex_home=$(MISE_EXEC_AUTO_INSTALL=false run_mise_for_shim "$codex_path" exec -- /bin/sh -c \
+        'printf "%s" "${CODEX_HOME:-$HOME/.codex}"') || return $?
+      codex_home=$(realpath -m -- "$codex_home") || return $?
+    fi
+  fi
+
+  check_codex_setup "$default_codex_home" || return $?
+  if [[ "$codex_home" != "$default_codex_dir" ]]; then
+    check_codex_setup "$codex_home" || return $?
+  fi
+  if [[ -n "$agy_path" ]]; then
+    # AGY may create its config directory while listing plugins.
+    require_real_directory_path "$HOME_DIR/.gemini/config" || return $?
+    require_real_directory_path "$HOME_DIR/.gemini/antigravity-cli/skills" || return $?
+    if [[ -d "$HOME_DIR/.gemini" ]]; then
+      (cd -P -- "$HOME_DIR/.gemini" && check_antigravity_rules) || return $?
+    fi
+  fi
+
+  # Read each available client's inventory before changing its configuration.
+  if [[ -n "$codex_path" ]]; then
+    codex_disabled=$(codex_disabled_plugin_ids "$codex_home") || return $?
+    # Codex requires an explicit CODEX_HOME to exist before it can list plugins.
+    if [[ -e "$codex_home" || -L "$codex_home" ]]; then
+      marketplace_source=$("$codex_path" plugin marketplace list --json |
+        jq -r '.marketplaces[] | select(.name == "zewelor") | .marketplaceSource.source') || return $?
+    fi
+    if [[ -n "$marketplace_source" ]]; then
+      case "${marketplace_source%.git}" in
+        "$repo"|ssh://git@github.com/zewelor/agents-skills|git@github.com:zewelor/agents-skills) ;;
+        *)
+          echo "Error: the zewelor marketplace has a different source. Expected $repo." >&2
+          return 1
+          ;;
+      esac
+      codex_keep=$(codex_plugin_ids_to_keep "$codex_path" "$codex_disabled" "${plugin_skills[@]}") || return $?
+    fi
+  fi
+  if [[ -n "$agy_path" ]]; then
+    agy_inventory=$("$agy_path" plugin list --json |
+      jq -r '.[] | .name as $plugin | $plugin, (.skills[]? | "\($plugin)/\(.)")') || return $?
+    for plugin_skill in "${plugin_skills[@]}"; do
+      plugin="${plugin_skill%%/*}"
+      if grep -Fxq -- "$plugin" <<< "$agy_inventory" && ! grep -Fxq -- "$plugin_skill" <<< "$agy_inventory"; then
+        echo "Error: existing Antigravity plugin $plugin does not provide ${plugin_skill#*/}." >&2
+        return 1
+      fi
+    done
+  fi
+
+  # OpenCode and Antigravity read the shared instructions from the default home.
+  setup_codex "$default_codex_home"
+  if [[ "$codex_home" != "$default_codex_dir" ]]; then
+    setup_codex "$codex_home"
+  fi
+  setup_opencode
+  setup_antigravity_cli
+  setup_summarize
+
+  [[ -n "$codex_path$agy_path" ]] || return 0
+  print_banner "Installing missing agent plugins..."
+  if [[ -n "$codex_path" && -z "$marketplace_source" ]]; then
+    "$codex_path" plugin marketplace add "${repo}.git" --ref main
+    # Codex only lists the installed plugins after restoring their marketplace.
+    codex_keep=$(codex_plugin_ids_to_keep "$codex_path" "$codex_disabled" "${plugin_skills[@]}") || return $?
+  fi
+
+  # Keep the versions and enabled state of plugins already installed.
+  for plugin_skill in "${plugin_skills[@]}"; do
+    plugin="${plugin_skill%%/*}"
+    if [[ -n "$codex_path" ]] && ! grep -Fxq -- "$plugin@zewelor" <<< "$codex_keep"; then
+      "$codex_path" plugin add "$plugin@zewelor"
+    fi
+    [[ -n "$agy_path" ]] || continue
+    if ! grep -Fxq -- "$plugin" <<< "$agy_inventory"; then
+      "$agy_path" plugin install "$repo/tree/main/plugins/$plugin"
+    fi
+  done
 )
 
 # Seed Summarize once while leaving its runtime-written config unmanaged.
@@ -1265,7 +1456,7 @@ INSTALL_SECTIONS=(
   'desktop-assets|desktop|Show Flatpak instructions and stow scripts and fonts'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'
-  'ai|desktop|Configure Codex, OpenCode, Antigravity, and Summarize'
+  'ai|desktop|Configure AI clients and install missing Codex and Antigravity plugins'
   'completions|both|Refresh static shell completions'
   'shell|both|Configure Git conflict style and the editor'
   'desktop|desktop|Configure terminal shortcuts and user services'
@@ -1281,6 +1472,8 @@ install_help() {
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
   printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources and the Summarize seed.\n'
+  printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
+  printf 'Reading an existing Codex config requires system Python 3.11 or newer.\n'
   printf 'The vault section requires an interactive terminal. Tools also refresh completions.\n'
   printf 'Neovim requires base configuration and Neovim >= 0.11.3; desktop also requires mise and build/runtime dependencies.\n'
 }
@@ -1398,10 +1591,7 @@ run_selected_section() {
       ;;
     ai)
       configure_stow_apply
-      setup_codex
-      setup_opencode
-      setup_antigravity_cli
-      setup_summarize
+      setup_ai
       ;;
     completions)
       print_banner 'Refreshing static shell completions'
@@ -1482,11 +1672,7 @@ run_installation() {
     print_banner 'Skipping Neovim setup (requires Neovim 0.11.3 or newer)'
   fi
   if is_desktop; then
-    setup_codex
-    setup_opencode
-    setup_antigravity_cli
-    setup_summarize
-
+    setup_ai
   fi
 
   print_banner "Refreshing static shell completions"

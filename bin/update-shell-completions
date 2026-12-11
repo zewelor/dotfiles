@@ -2,6 +2,8 @@
 # Run after installing or upgrading tools, never from shell startup or prompt hooks.
 set -euo pipefail
 
+source "${0:A:h:h}/.zsh/helpers.zsh"
+
 completion_dir="${ZSH_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zinit}/completions"
 
 # Stop project config discovery before the caller's directory, without changing it.
@@ -14,25 +16,10 @@ trap '[[ -z "$temp_file" ]] || rm -f -- "$temp_file"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
 
-mise_shims_dir="${HOME:A}/.local/share/mise/shims"
 for tool in sourcetap gog opencode dockerfmt codex mise fabric just; do
-  if ! command_path=$(whence -p "$tool"); then
-    print -r -- "Skipping $tool: not found in PATH"
-    continue
-  fi
-  if [[ ${command_path:h:A} == "$mise_shims_dir" ]]; then
-    mise_bin_dirs=$(mise bin-paths)
-    # Omit an empty bin-paths result so it cannot add the current directory.
-    lookup_dirs=( ${(f)mise_bin_dirs} )
-    for dir in "${path[@]}"; do
-      [[ ${dir:A} == "$mise_shims_dir" ]] || lookup_dirs+=("$dir")
-    done
-    # Keep using the shim for available tools so mise still supplies their environment.
-    if ! path=("${lookup_dirs[@]}") whence -p "$tool" >/dev/null; then
-      print -r -- "Skipping $tool: mise shim has no available executable"
-      continue
-    fi
-  fi
+  resolve_optional_tool_with_mise_shims "$tool"
+  [[ -n "$REPLY" ]] || continue
+  command_path="$REPLY"
   case "$tool" in
     opencode) args=(--completions zsh) ;;
     just)

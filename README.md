@@ -50,9 +50,17 @@ For example, `make install-vault` runs the interactive Vault prompts and
 requires the rclone template from the private submodule. Individual sections
 read the saved profile from `~/.zshrc.d/profile.zsh`; set it first with
 `./install --section profile`. Desktop-only sections refuse the server profile.
-Stow sections retain their dry-run and apply confirmation, and the `ai` section
-requires shared agent commands and skills from the private setup. The `tools`
-section refreshes shell completions after installing tools.
+Stow sections retain their dry-run and apply confirmation. Run `make install-ai`
+after the `private` section. The AI setup installs the missing
+`engineering`, `infra`, and `planning-and-writing` plugins from
+`zewelor/agents-skills` for each available Codex or Antigravity CLI and keeps
+existing plugin versions and enabled states. Plugin setup requires `jq`.
+Reading an existing Codex `config.toml` requires system Python 3.11 or newer.
+Client configuration also runs when either CLI is absent. To refresh an older
+Codex marketplace catalog, run `codex plugin marketplace upgrade zewelor`
+before retrying. To update an Antigravity package, run `agy plugin install` with
+its GitHub plugin folder URL.
+The `tools` section refreshes shell completions after installing tools.
 Both installation profiles prepare missing Neovim plugins when Neovim >= 0.11.3
 is available. Desktop also prepares declared tools through mise; server installs
 only its lightweight plugin set without mise or parser compilation. Older hosts keep

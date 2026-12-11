@@ -4,6 +4,67 @@
 # Check if a command exists
 has() { command -v "${1:-}" >/dev/null 2>&1; }
 
+# Set reply to the active mise shim directory and the stock dotfiles directory.
+mise_shim_dirs() {
+  local data_dir="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
+  local active_shims="${data_dir:a}/shims" default_shims="${HOME:A}/.local/share/mise/shims"
+  reply=("$default_shims")
+  if [[ ${active_shims:A} != "${default_shims:A}" ]]; then
+    reply=("$active_shims" "$default_shims")
+  fi
+}
+
+# A symlink shim can run mise even when its executable is outside PATH.
+run_mise_for_shim() {
+  local shim_path="$1" mise_command=mise
+  shift
+  if [[ -L "$shim_path" ]]; then
+    mise_command="${shim_path:A}"
+  fi
+  "$mise_command" "$@"
+}
+
+# Set REPLY to the executable path, or leave it empty for an unavailable tool.
+resolve_optional_tool_with_mise_shims() {
+  local tool="$1" shim_path mise_bin_dirs dir physical_dir
+  local -a reply lookup_dirs
+  local -i dangling=0
+  mise_shim_dirs
+  local -a shim_dirs=("${reply[@]:A}")
+
+  REPLY=$(whence -p "$tool") || REPLY=''
+  for dir in "${reply[@]}"; do
+    shim_path="$dir/$tool"
+    if [[ -L "$shim_path" && ! -e "$shim_path" ]]; then
+      print -u2 -r -- "Warning: ignoring dangling mise shim at $shim_path."
+      dangling=1
+    fi
+  done
+  if [[ -z "$REPLY" ]]; then
+    (( dangling )) || print -r -- "Skipping $tool: not found in PATH"
+    return 0
+  fi
+  physical_dir="${REPLY:h:A}"
+  (( ${shim_dirs[(Ie)$physical_dir]} )) || return 0
+
+  shim_path="$REPLY"
+  mise_bin_dirs=$(run_mise_for_shim "$shim_path" bin-paths) || return $?
+  # Keep the shim for managed tools so mise still supplies their environment.
+  # Unquoted splitting omits an empty result and avoids searching the current directory.
+  if path=( ${(f)mise_bin_dirs} ) whence -p "$tool" >/dev/null; then
+    return 0
+  fi
+  for dir in "${path[@]}"; do
+    physical_dir="${dir:A}"
+    (( ${shim_dirs[(Ie)$physical_dir]} )) || lookup_dirs+=("$dir")
+  done
+  if REPLY=$(path=("${lookup_dirs[@]}") whence -p "$tool"); then
+    print -u2 -r -- "Warning: bypassing the stale mise shim at $shim_path and using $REPLY."
+  else
+    print -u2 -r -- "Warning: skipping $tool because the mise shim at $shim_path has no available executable."
+  fi
+}
+
 # Fetch a Vault JSON response without exposing the token in process arguments.
 vault_http_get() (
   local url="${1:-}"

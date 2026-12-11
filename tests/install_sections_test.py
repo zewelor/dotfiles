@@ -1,5 +1,6 @@
 """Exercise installer section routing in isolated homes."""
 
+import json
 import os
 from pathlib import Path
 import pty
@@ -63,6 +64,7 @@ class InstallSectionsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for section in ALL_SECTIONS:
             self.assertIn(f"make install-{section}", result.stdout)
+        self.assertIn("plugins for available Codex and Antigravity CLIs", result.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_invalid_arguments_and_missing_profile_fail_before_changes(self):
@@ -318,6 +320,7 @@ setup_codex() { print codex >> "$HOME_DIR/order" }
 setup_opencode() { print opencode >> "$HOME_DIR/order" }
 setup_antigravity_cli() { print agy >> "$HOME_DIR/order" }
 setup_summarize() { print summarize >> "$HOME_DIR/order" }
+resolve_optional_tool_with_mise_shims() { REPLY=''; }
 setup_vim() { print vim >> "$HOME_DIR/order" }
 setup_terminal_emulator() { print terminal >> "$HOME_DIR/order" }
 setup_kde_terminal_shortcut() { print kde >> "$HOME_DIR/order" }
@@ -379,6 +382,345 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
                         self.assertEqual(order.read_text().splitlines() if order.exists() else [], ["check"])
 
 
+    def test_ai_section_installs_only_missing_agent_plugins(self):
+        self.profile("desktop")
+        (self.home / ".codex").mkdir()
+        repo = self.make_fixture('''
+configure_stow_apply() { return 0 }
+setup_codex() { touch "$HOME_DIR/configured"; }
+setup_opencode() { return 0 }
+setup_antigravity_cli() { return 0 }
+setup_summarize() { return 0 }
+''')
+        local_bin = self.home / ".local/bin"
+        local_bin.mkdir(parents=True)
+        shadow_bin = self.home / "shadow-bin"
+        shadow_bin.mkdir()
+        env = {**self.env, "PATH": f"{shadow_bin}:{self.env['PATH']}"}
+        scripts = {
+            "codex": '''#!/bin/sh
+  case "$*" in
+    "plugin marketplace list --json") cat "$HOME/codex-marketplaces.json" ;;
+    "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
+      if [ -f "$HOME/codex-marketplace-added" ] ||
+        [ "$(cat "$HOME/codex-marketplaces.json")" != '{"marketplaces": []}' ]; then
+        cat "$HOME/codex-plugins.json"
+      else
+        echo '{"installed": []}'
+      fi ;;
+    "plugin marketplace add "*)
+      touch "$HOME/codex-marketplace-added"
+      printf '%s\\n' "codex $*" >> "$HOME/plugin-calls" ;;
+    "plugin add "*) printf '%s\\n' "codex $*" >> "$HOME/plugin-calls" ;;
+    *) exit 99 ;;
+  esac
+''',
+            "agy": '''#!/bin/sh
+  case "$*" in
+    "plugin list --json") cat "$HOME/agy-plugins.json" ;;
+    "plugin install "*) printf '%s\\n' "agy $*" >> "$HOME/plugin-calls" ;;
+    *) exit 99 ;;
+  esac
+''',
+        }
+        for name, script in scripts.items():
+            binary = local_bin / name
+            binary.write_text(script)
+            binary.chmod(0o755)
+            shadow = shadow_bin / name
+            shadow.write_text("#!/bin/sh\nexit 98\n")
+            shadow.chmod(0o755)
+        for name in ("commands", "skills"):
+            (self.home / ".agents" / name).mkdir(parents=True)
+        seed = repo / "prv/.summarize/config.json"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("{}\n")
+        codex_marketplaces = self.home / "codex-marketplaces.json"
+        codex_plugins = self.home / "codex-plugins.json"
+        agy_plugins = self.home / "agy-plugins.json"
+        calls = self.home / "plugin-calls"
+        source = "https://github.com/zewelor/agents-skills"
+        marketplace_add = f"codex plugin marketplace add {source}.git --ref main"
+        expected = [marketplace_add]
+        for name in ("engineering", "infra", "planning-and-writing"):
+            expected.extend((f"codex plugin add {name}@zewelor",
+                             f"agy plugin install {source}/tree/main/plugins/{name}"))
+        agy_skills = {"engineering": ["guided-review"], "infra": ["renovate-maintainer"],
+                      "planning-and-writing": ["in-your-own-words"]}
+
+        for marketplace, codex_ids, agy_names, expected_calls in (
+            (None, [], [], expected),
+            (f"{source}.git", ["engineering@zewelor", "infra@zewelor"],
+             ["engineering", "infra", "planning-and-writing"],
+             ["codex plugin add planning-and-writing@zewelor"]),
+            (None, ["engineering@zewelor", "infra@zewelor"],
+             ["engineering", "infra", "planning-and-writing"],
+             [marketplace_add, "codex plugin add planning-and-writing@zewelor"]),
+            ("ssh://git@github.com/zewelor/agents-skills.git", [f"{name}@zewelor" for name in agy_skills],
+             ["engineering", "infra", "planning-and-writing"], []),
+        ):
+            with self.subTest(marketplace=marketplace, codex_ids=codex_ids, agy_names=agy_names):
+                calls.unlink(missing_ok=True)
+                (self.home / "codex-marketplace-added").unlink(missing_ok=True)
+                codex_marketplaces.write_text(json.dumps({"marketplaces": [
+                    {"name": "zewelor", "marketplaceSource": {"source": marketplace}}
+                ] if marketplace else []}))
+                codex_plugins.write_text(json.dumps({"installed": [
+                    {"pluginId": plugin_id, "enabled": False} for plugin_id in codex_ids
+                ], "available": [{"pluginId": f"{name}@zewelor"} for name in agy_skills]}))
+                agy_plugins.write_text(json.dumps([
+                    {"name": name, "enabled": False, "skills": agy_skills[name]} for name in agy_names
+                ]))
+                result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                        env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls.read_text().splitlines() if calls.exists() else [], expected_calls)
+
+        configured = self.home / "configured"
+        configured.unlink()
+        codex_marketplaces.write_text(json.dumps({"marketplaces": [
+            {"name": "zewelor", "marketplaceSource": {"source": "/other/marketplace"}}
+        ]}))
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("zewelor", result.stderr)
+        self.assertFalse(calls.exists())
+        self.assertFalse(configured.exists())
+
+        codex_marketplaces.write_text(json.dumps({"marketplaces": [
+            {"name": "zewelor", "marketplaceSource": {"source": f"{source}.git"}}
+        ]}))
+        codex_plugins.write_text('{"installed": [], "available": [{"pluginId": "engineering@zewelor"}]}')
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("codex plugin marketplace upgrade zewelor", result.stderr)
+        self.assertFalse(calls.exists())
+        self.assertFalse(configured.exists())
+
+        codex_plugins.write_text(json.dumps({"installed": [], "available": [
+            {"pluginId": f"{name}@zewelor"} for name in agy_skills
+        ]}))
+        agy_plugins.write_text('[{"name": "infra", "skills": ["unrelated-skill"]}]')
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("renovate-maintainer", result.stderr)
+        self.assertFalse(calls.exists())
+        self.assertFalse(configured.exists())
+
+        (self.home / '.codex/config.toml').write_text('[plugins."engineering@zewelor"]\nenabled = false\n')
+        agy_plugins.write_text(json.dumps([
+            {"name": name, "skills": skills} for name, skills in agy_skills.items()
+        ]))
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), [
+            "codex plugin add infra@zewelor", "codex plugin add planning-and-writing@zewelor",
+        ])
+
+    def test_ai_section_uses_available_clients_and_checks_them_before_setup(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+configure_stow_apply() { return 0 }
+setup_codex() { touch "$HOME_DIR/configured"; }
+setup_opencode() { return 0 }
+setup_antigravity_cli() { return 0 }
+setup_summarize() { return 0 }
+''')
+        for name in ("commands", "skills"):
+            (self.home / ".agents" / name).mkdir(parents=True)
+        seed = repo / "prv/.summarize/config.json"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("{}\n")
+        local_bin = self.home / ".local/bin"
+        local_bin.mkdir(parents=True)
+        shims = self.home / ".local/share/mise/shims"
+        shims.mkdir(parents=True)
+        configured = self.home / "configured"
+        calls = self.home / "plugin-calls"
+        env = {**self.env, "PATH": "/usr/bin:/bin",
+               "MISE_CONFIG_DIR": str(repo / "caller-config"),
+               "MISE_GLOBAL_CONFIG_FILE": str(repo / "mise.toml"),
+               "MISE_CEILING_PATHS": str(repo)}
+
+        def cli(directory, name, body):
+            executable = directory / name
+            executable.write_text("#!/bin/sh\n" + body)
+            executable.chmod(0o755)
+
+        def install_ai():
+            return subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                  env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+
+        result = install_ai()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(configured.exists())
+        self.assertFalse(calls.exists())
+
+        mise_context_check = '''[ "$PWD" = "$HOME" ] &&
+  [ "$MISE_CONFIG_DIR" = "$HOME/.config/mise" ] &&
+  [ -z "${MISE_GLOBAL_CONFIG_FILE+x}" ] &&
+  [ "$MISE_CEILING_PATHS" = "$HOME" ] || {
+    echo "AI setup inherited the caller's mise context" >&2
+    exit 98
+  }
+'''
+        cli(local_bin, "mise", mise_context_check + '[ "$*" = "bin-paths" ] || exit 99\n')
+        cli(shims, "codex", 'echo "Stale Codex shim ran" >&2\nexit 42\n')
+        cli(local_bin, "agy", mise_context_check + '''case "$*" in
+  "plugin list --json") echo '[]' ;;
+  "plugin install "*) printf '%s\\n' "$2 $3" >> "$HOME/plugin-calls" ;;
+  *) exit 99 ;;
+esac
+''')
+        result = install_ai()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Warning: skipping codex", result.stderr)
+        self.assertIn(str(shims / "codex"), result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), [
+            f"install https://github.com/zewelor/agents-skills/tree/main/plugins/{name}"
+            for name in ("engineering", "infra", "planning-and-writing")
+        ])
+
+        configured.unlink()
+        calls.unlink()
+        (self.home / ".codex").mkdir()
+        cli(local_bin, "codex", 'echo "Codex inventory failed" >&2\nexit 42\n')
+        result = install_ai()
+        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+        self.assertIn("Codex inventory failed", result.stderr)
+        self.assertFalse(configured.exists())
+        self.assertFalse(calls.exists())
+
+        (local_bin / "codex").unlink()
+        (shims / "codex").unlink()
+        foreign = self.home / "foreign"
+        foreign.mkdir()
+        (self.home / ".gemini").symlink_to(foreign, target_is_directory=True)
+        cli(local_bin, "agy", 'mkdir -p "$HOME/.gemini/config"\necho "[]"\n')
+        result = install_ai()
+        self.assertEqual(list(foreign.iterdir()), [])
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("must be a real directory", result.stderr)
+
+        gemini = self.home / ".gemini"
+        gemini.unlink()
+        gemini.mkdir()
+        (gemini / "GEMINI.md").write_text("My local rules\n")
+        (repo / ".gemini").mkdir()
+        (repo / ".gemini/GEMINI.md").write_text("Shared rules\n")
+        result = install_ai()
+        self.assertFalse((gemini / "config").exists())
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("GEMINI.md is a local file", result.stderr)
+
+    def test_ai_section_configures_the_same_codex_home_as_the_cli(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+setup_opencode() { return 0 }
+setup_antigravity_cli() { return 0 }
+setup_summarize() { return 0 }
+''')
+        for name in ("commands", "skills"):
+            (self.home / ".agents" / name).mkdir(parents=True)
+        seed = repo / "prv/.summarize/config.json"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("{}\n")
+        shared = repo / ".codex/AGENTS.md"
+        shared.parent.mkdir()
+        shared.write_text("shared instructions\n")
+        alternate = repo / "alternate-codex"
+        alternate.mkdir()
+        binary = self.home / ".local/bin/codex"
+        binary.parent.mkdir(parents=True)
+        binary.write_text('''#!/bin/sh
+codex_home=${CODEX_HOME:-$HOME/.codex}
+case "$*" in
+  "plugin marketplace list --json")
+    [ -d "$codex_home" ] || exit 98
+    printf '%s\\n' "$codex_home" > "$HOME/codex-profile"
+    echo '{"marketplaces":[{"name":"zewelor","marketplaceSource":{"source":"https://github.com/zewelor/agents-skills"}}]}' ;;
+  "plugin marketplace add "*)
+    [ -d "$codex_home" ] || exit 98
+    printf '%s\\n' "$codex_home" > "$HOME/codex-profile" ;;
+  "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
+    echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"}],"available":[]}' ;;
+  *) exit 99 ;;
+esac
+''')
+        binary.chmod(0o755)
+        conflicting_rules = alternate / "AGENTS.md"
+        conflicting_rules.write_text("My local rules\n")
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
+                                env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": str(alternate),
+                                     "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("AGENTS.md", result.stderr)
+        self.assertFalse((self.home / ".codex").exists())
+        self.assertFalse((self.home / "codex-profile").exists())
+        conflicting_rules.unlink()
+
+        blocked_parent = self.home / "not-a-directory"
+        blocked_parent.write_text("Keep this file\n")
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
+                                env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": str(blocked_parent / "profile"),
+                                     "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.home / ".codex").exists())
+        self.assertEqual(blocked_parent.read_text(), "Keep this file\n")
+
+        symlink_target = self.home / "other-location/subdir"
+        symlink_target.mkdir(parents=True)
+        (repo / "storage").symlink_to(symlink_target, target_is_directory=True)
+        physical_profile = symlink_target.parent / "profile"
+        for override, profile in ((alternate.name, alternate), ("new-codex", repo / "new-codex"),
+                                  ("storage/../profile", physical_profile)):
+            with self.subTest(profile=profile.name):
+                result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
+                                        env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": override,
+                                             "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((self.home / "codex-profile").read_text().strip(), str(profile))
+                self.assertEqual((profile / "AGENTS.md").resolve(strict=True), shared)
+        self.assertEqual((self.home / ".codex/AGENTS.md").resolve(strict=True), shared)
+
+        managed = self.home / "managed-bin"
+        managed.mkdir()
+        binary.rename(managed / "codex")
+        mise_data = self.home / "custom-mise-data"
+        shims = mise_data / "shims"
+        shims.mkdir(parents=True)
+        shim = shims / "codex"
+        shim.write_text('#!/bin/sh\nunset CODEX_HOME\nexec "$HOME/managed-bin/codex" "$@"\n')
+        shim.chmod(0o755)
+        mise = binary.with_name("mise")
+        mise.write_text('''#!/bin/sh
+case "$1" in
+  bin-paths) printf '%s\\n' "$HOME/managed-bin" ;;
+  exec)
+    [ "$MISE_EXEC_AUTO_INSTALL" = false ] || exit 98
+    shift 2
+    unset CODEX_HOME
+    exec "$@" ;;
+  *) exit 99 ;;
+esac
+''')
+        mise.chmod(0o755)
+        unused = self.home / "unused-codex"
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
+                                env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": str(unused),
+                                     "MISE_DATA_DIR": str(mise_data), "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / "codex-profile").read_text().strip(), str(self.home / ".codex"))
+        self.assertFalse(unused.exists())
+
     def test_ai_section_requires_summarize_seed_before_any_setup(self):
         self.profile("desktop")
         repo = self.make_fixture('''
@@ -403,6 +745,7 @@ setup_summarize() { touch "$HOME_DIR/summarize-ran" }
 setup_codex() { return 0 }
 setup_antigravity_cli() { return 0 }
 setup_summarize() { return 0 }
+resolve_optional_tool_with_mise_shims() { REPLY=''; }
 ''')
         for name in ("commands", "skills"):
             (self.home / ".agents" / name).mkdir(parents=True)
@@ -638,10 +981,7 @@ configure_git_conflict_style() { return 0 }
 setup_mise_desktop_tools() { print -r -- mise >> "$HOME_DIR/order" }
 supports_neovim_config() { return 0 }
 setup_neovim() { print -r -- neovim >> "$HOME_DIR/order" }
-setup_codex() { return 0 }
-setup_opencode() { return 0 }
-setup_antigravity_cli() { return 0 }
-setup_summarize() { return 0 }
+setup_ai() { return 0 }
 setup_editor() { return 0 }
 setup_terminal_emulator() { return 0 }
 setup_kde_terminal_shortcut() { return 0 }
@@ -916,6 +1256,7 @@ setup_herdr() { return 0 }
 setup_codex() { return 0 }
 setup_opencode() { return 0 }
 setup_summarize() { return 0 }
+resolve_optional_tool_with_mise_shims() { REPLY=''; }
 mkdir() {
   if [[ "${TEST_ANTIGRAVITY_RACE:-}" == mkdir && "${@[-1]:t}" == .gemini ]]; then
     command ln -sT -- "$HOME_DIR/foreign" "$HOME_DIR/.gemini"

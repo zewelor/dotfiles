@@ -45,6 +45,7 @@ class StowIntegrationTest(unittest.TestCase):
         install_source = (ROOT / "install").read_text()
         functions = [
             "require_real_directory_path",
+            "check_stow",
             "install_with_stow",
             "prepare_private_flatpak_targets",
             "prepare_private_stow_targets",
