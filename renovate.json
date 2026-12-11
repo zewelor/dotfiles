@@ -14,6 +14,13 @@
   ],
   "packageRules": [
     {
+      "description": "Automerge dotfiles dprint plugin updates without CI checks",
+      "matchFileNames": [".config/dprint/dprint.jsonc"],
+      "automerge": true,
+      "platformAutomerge": false,
+      "ignoreTests": true
+    },
+    {
       "description": "Allow mise bootstrap updates during the monthly window",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["github-release-attachments"],
