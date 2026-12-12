@@ -791,14 +791,6 @@ setup_user_systemd_units() {
     )
   fi
 
-  if [[ -f "$CONFIG_DIR/systemd/user/cass-incremental.timer" ]] \
-    && has "$HOME_DIR/.local/share/mise/shims/cass" \
-    && (cd "$HOME_DIR" && "$MISE_BIN" which cass >/dev/null 2>&1); then
-    enable_now_units+=(
-      "cass-incremental.timer"
-    )
-  fi
-
   if (( ${#enable_units[@]} == 0 )) && (( ${#enable_now_units[@]} == 0 )); then
     return
   fi
