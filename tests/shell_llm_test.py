@@ -102,40 +102,153 @@ octmp
 
 class YouTubeShortcutTests(unittest.TestCase):
     VIDEO = "https://www.youtube.com/watch?v=fixture&list=fixture"
+    DUBBED_VIDEO = {
+        "language": "en",
+        "formats": [{"language": "nl", "language_preference": 10}],
+        "automatic_captions": {"en-orig": [], "nl-orig": []},
+    }
 
-    def run_shortcut(self, shortcut, metadata, *args, video=VIDEO, probe_exit=0):
-        with tempfile.TemporaryDirectory() as tmp:
+    def run_shortcut(self, shortcut, metadata, *args, probe_exit=0,
+                     fabric=True, captions=None, track="en-orig"):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.NamedTemporaryFile() as log:
             for name, body in (
-                ("yt-dlp", 'printf "%s\\n" "$TEST_VIDEO_METADATA"\nexit "$TEST_PROBE_EXIT"'),
+                ("yt-dlp", '''
+jq -cn --args '$ARGS.positional' -- "$@" >> "$TEST_LOG"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dump-single-json) printf '%s' "$TEST_VIDEO_METADATA"; exit "$TEST_PROBE_EXIT" ;;
+        --sub-langs) shift; track=$1 ;;
+        --sub-format) shift; format=$1 ;;
+        -o) shift; output=$1 ;;
+        --) break ;;
+    esac
+    shift
+done
+[ "$track" = "^$TEST_TRACK$" ] && [ -n "$output" ] || exit 4
+[ -n "$TEST_CAPTIONS" ] || exit 0
+printf '%s' "$TEST_CAPTIONS" > "${output%/*}/subs.$TEST_TRACK.$format"
+'''),
                 ("fabric", 'printf "%s\\n" "$@"'),
             ):
+                if name == "fabric" and not fabric:
+                    continue
                 executable = Path(tmp) / name
                 executable.write_text(f"#!/bin/sh\n{body}\n")
                 executable.chmod(0o755)
-            return subprocess.run(
+            result = subprocess.run(
                 ["/usr/bin/zsh", "-f", "-c", f'''
 source "$1/.zsh/helpers.zsh"
-source "$1/.zsh/_after_local/ai-clients.zsh"
+source "$1/.zsh/_after_local/youtube.zsh"
 shift
 eval '{shortcut} "$@"'
-''', "test", str(ROOT), video, *args],
+''', "test", str(ROOT), *(args or [self.VIDEO])],
                 env=dict(os.environ, PATH=f"{tmp}:{os.defpath}", TEST_VIDEO_METADATA=metadata,
-                         TEST_PROBE_EXIT=str(probe_exit)),
-                text=True, capture_output=True,
+                         TEST_PROBE_EXIT=str(probe_exit), TEST_TRACK=track, TMPDIR=tmp, TEST_LOG=log.name,
+                         TEST_CAPTIONS=json.dumps(captions) if captions else ""),
+                text=True, capture_output=True, cwd=tmp,
             )
+            self.yt_dlp_calls = [json.loads(line) for line in log]
+            self.assertEqual(set(os.listdir(tmp)), {"yt-dlp", "fabric"} if fabric else {"yt-dlp"})
+            return result
+
+    def test_search_without_fabric(self):
+        first = {"id": "abcdefghijk", "title": "First", "channel": "Demo"}
+        second = {"id": "lmnopqrstuv", "title": "Second"}
+        result = self.run_shortcut("yt_search", json.dumps({"entries": [first, first, second]}),
+                                   "herdr", "agent", "workflows", fabric=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        search, = self.yt_dlp_calls
+        self.assertIn("--flat-playlist", search)
+        self.assertEqual(search[-1], "ytsearch5:herdr agent workflows")
+        self.assertEqual(result.stdout.splitlines(), [
+            "First — Demo", "https://www.youtube.com/watch?v=abcdefghijk",
+            "Second", "https://www.youtube.com/watch?v=lmnopqrstuv",
+        ])
+
+    def test_empty_search_and_failed_search_are_distinct(self):
+        result = self.run_shortcut("yt_search", '{"entries":[]}', fabric=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No YouTube videos found", result.stdout)
+        for metadata, code in [('{"entries":[]}', 1), ('{}', 0), ('', 0)]:
+            result = self.run_shortcut("yt_search", metadata, probe_exit=code, fabric=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertTrue(result.stderr)
+
+    def test_extract_without_fabric(self):
+        captions = {"events": [
+            {"tStartMs": 0}, {"tStartMs": 1500, "segs": [{"utf8": "Hello"}, {"utf8": " world"}]},
+            {"tStartMs": 2000, "segs": [{"utf8": "\n"}]},
+            {"tStartMs": 62500, "segs": [{"utf8": "Next\nline"}]},
+        ]}
+        result = self.run_shortcut("yt_extract", json.dumps(self.DUBBED_VIDEO), fabric=False,
+                                   captions=captions, track="nl-orig")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, automatic = self.yt_dlp_calls
+        self.assertIn("--write-auto-subs", automatic)
+        self.assertEqual(result.stdout, "Hello world Next line\n")
+
+        metadata = '{"automatic_captions":{"pl-orig":[],"pl":[]}}'
+        result = self.run_shortcut("yt_extract", metadata, self.VIDEO, "--language", "pl",
+                                   "--transcript-with-timestamps", fabric=False, track="pl",
+                                   captions=captions)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        explicit_probe, explicit = self.yt_dlp_calls
+        self.assertIn("--write-subs", explicit)
+        self.assertEqual(result.stdout, "[00:00:01] Hello world\n[00:01:02] Next line\n")
+
+        for call in (probe, automatic, explicit_probe, explicit):
+            self.assertIn(self.VIDEO, call)
+            self.assertIn("--no-playlist", call)
+        for download in (automatic, explicit):
+            self.assertIn("--skip-download", download)
+
+    def test_extract_selects_requested_language_variant(self):
+        for tracks, expected in ((["pl-orig"], "pl-orig"), (["pl-PL", "pl-orig"], "pl-orig"),
+                                 (["pl-PL"], "pl-PL")):
+            with self.subTest(tracks=tracks):
+                metadata = json.dumps({"automatic_captions": dict.fromkeys(tracks, [])})
+                result = self.run_shortcut("yt_extract", metadata, self.VIDEO, "--language", "pl",
+                                           fabric=False, track=expected,
+                                           captions={"events": [{"segs": [{"utf8": "Cześć"}]}]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "Cześć\n")
+
+    def test_extract_rejects_unavailable_language(self):
+        result = self.run_shortcut("yt_extract", '{"subtitles":{"en":[]}}', self.VIDEO,
+                                   "--language", "pl", fabric=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No YouTube subtitles found for pl", result.stderr)
+        probe, = self.yt_dlp_calls
+        self.assertIn("--dump-single-json", probe)
+
+    def test_extract_rejects_missing_or_empty_subtitles(self):
+        for captions in (None, {"events": []}):
+            result = self.run_shortcut("yt_extract", '{"automatic_captions":{"en-orig":[]}}',
+                                       captions=captions, fabric=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("subtitles", result.stderr)
+
+    def test_extract_rejects_invalid_language_before_downloading(self):
+        for args in [("--language",), ("--language=",), ("-g", "en,fr")]:
+            with self.subTest(args=args):
+                result = self.run_shortcut("yt_extract", "invalid metadata", self.VIDEO, *args, fabric=False)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("language", result.stderr)
+                self.assertEqual(self.yt_dlp_calls, [])
 
     def test_selects_one_caption_track_per_video(self):
         for shortcut, metadata, track, options in (
             ("yt_wisdom", {"language": "bn", "automatic_captions": {"bn-orig": [], "en-orig": []}},
              "en-orig", ["--pattern", "extract_wisdom"]),
-            ("yt_summarize", {"language": "en", "formats": [{"language": "nl", "language_preference": 10}],
-                              "automatic_captions": {"en-orig": [], "nl-orig": []}},
+            ("yt_summarize", self.DUBBED_VIDEO,
              "nl-orig", ["--pattern", "youtube_summary", "--transcript-with-timestamps"]),
             ("yt_extract", {"subtitles": {"live_chat": [], "invalid\n": [], "all": [], "pl": []}},
              "all", []),
         ):
             with self.subTest(shortcut=shortcut):
-                result = self.run_shortcut(shortcut, json.dumps(metadata), "--model", "fixture")
+                result = self.run_shortcut(shortcut, json.dumps(metadata), self.VIDEO, "--model", "fixture")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(), [
                     "--stream", *options, "--youtube", self.VIDEO, "--model", "fixture",
@@ -145,8 +258,9 @@ eval '{shortcut} "$@"'
     def test_explicit_options_bypass_caption_detection(self):
         for option in ("--yt-dlp-args=--sub-langs nl-orig", "--playlist", "--metadata"):
             with self.subTest(option=option):
-                result = self.run_shortcut("yt_wisdom", "invalid metadata", option)
+                result = self.run_shortcut("yt_wisdom", "invalid metadata", self.VIDEO, option)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.yt_dlp_calls, [])
                 self.assertEqual(result.stdout.splitlines(), [
                     "--stream", "--pattern", "extract_wisdom", "--youtube", self.VIDEO, option,
                 ])
@@ -159,8 +273,9 @@ eval '{shortcut} "$@"'
 
     def test_playlist_url_goes_directly_to_fabric(self):
         playlist = "https://www.youtube.com/watch?list=PLabc"
-        result = self.run_shortcut("yt_extract", "invalid metadata", video=playlist)
+        result = self.run_shortcut("yt_extract", "invalid metadata", playlist)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.yt_dlp_calls, [])
         self.assertEqual(result.stdout.splitlines(), ["--stream", "--youtube", playlist])
 
     def test_failed_probe_reports_error_before_running_fabric(self):
