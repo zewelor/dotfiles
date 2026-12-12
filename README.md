@@ -147,6 +147,20 @@ Missing tools are skipped; missing cache is not generated during shell startup.
 
 ## Shell startup
 
+Interactive Zsh loads the shell configuration in this order.
+
+| Order | File or pattern | Purpose |
+| --- | --- | --- |
+| 1 | `~/.zshenv` | Adds `~/.local/bin` and mise shims to `PATH`, including in non-interactive shells. |
+| 2 | `~/.zshrc` | Loads `~/.zsh/helpers.zsh` and the saved profile from `~/.zshrc.d/profile.zsh` if present. |
+| 3 | `~/.zsh/*.zsh` | Loads shared modules directly in this directory, skipping subdirectories. |
+| 4 | `~/.zshrc.d/*.zsh` | Put machine-specific settings here, including local additions to `PATH`. |
+| 5 | `~/.zsh/_after_local/*.zsh` | Loads shared modules that depend on local settings. |
+
+Use `_after_local` when a module checks for a command as it loads. For example,
+if a local file adds `yt-dlp` to `PATH`, the YouTube module can then find it
+and define `yt_search`.
+
 Terminal titles expand Zsh prompt escapes and resolve the remote hostname using
 shell parameters. Existing completion-cache directories and matching SSH-agent
 symlinks are reused without running `mkdir`. The desktop glibc compatibility
@@ -224,8 +238,6 @@ a cleanup failure. An explicit `TMPDIR` stays under the caller's control.
 `cdxtmp` creates a temporary directory, changes the current shell into it, and
 starts Codex. After Codex exits, the shell stays there and session files remain
 available; remove the directory manually when it is no longer needed.
-
-Local customization can be done by putting files in the ~/.zshrc.d/ directory. These files will be sourced by the main .zshrc file.
 
 On interactive desktop installs, the optional Vault step generates
 `~/.zshrc.d/envs.zsh` from all variables in `shell_envs/envs.zsh` and these
