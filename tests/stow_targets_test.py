@@ -21,7 +21,7 @@ class StowTargetsTest(unittest.TestCase):
         self.home = self.root / "home"
         self.env = {**os.environ, "HOME": str(self.home), "ZDOTDIR": str(self.home),
                     "XDG_CONFIG_HOME": str(self.home / ".config"),
-                    "BTOP_TEST_VERSION": "1.2.13"}
+                    "DOTFILES_ALLOW_NON_ZSH_SHELL": "1", "DOTFILES_STOW_CONFIRM_APPLY": "1"}
         (self.repo / ".zsh").mkdir(parents=True)
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
@@ -46,21 +46,16 @@ class StowTargetsTest(unittest.TestCase):
         nvim = self.repo / ".config/nvim"
         (nvim / "lua/config").mkdir(parents=True)
         (nvim / "init.lua").write_text("-- fixture\n")
-        script = (ROOT / "install").read_text()
-        main = script[script.index("run_installation() {"):]
-        # Run the production base stage, excluding tool installs and user services.
-        start = main.index("  stow_base_dotfiles\n")
-        end = main.index("  # Interactive prompts first", start)
-        stage = main[start:end]
-        script = script.rsplit("\nrun_installation", 1)[0]
-        script += '\nHOME_DIR="$BASE_DIR/../home"\nCONFIG_DIR="$HOME_DIR/.config"\nSTOW_APPLY=true\nprepare_stow_targets\n'
-        (self.repo / "install").write_text(script + stage)
+        shutil.copy(ROOT / "install", self.repo / "install")
 
     def run_install(self, profile="server", version="1.2.13"):
+        saved = self.home / ".zshrc.d/profile.zsh"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(f"export DOTFILES_PROFILE={profile}\n")
         return subprocess.run(
-            ["zsh", str(self.repo / "install")],
-            env={**self.env, "DOTFILES_PROFILE": profile, "BTOP_TEST_VERSION": version}, cwd=self.repo,
-            capture_output=True, text=True, timeout=20,
+            ["zsh", str(self.repo / "install"), "--section", "base"],
+            env={**self.env, "BTOP_TEST_VERSION": version}, cwd=self.repo,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
         )
 
     def check_runtime_files(self, profile):

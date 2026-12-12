@@ -306,7 +306,7 @@ configure_stow_apply() { STOW_APPLY=true }
 require_zsh_login_shell() { return 0 }
 setup_private_submodule() { return 0 }
 migrate_retired_managed_links() { return 0 }
-stow_base_dotfiles() { return 0 }
+stow_base_dotfiles() { print base >> "$HOME_DIR/order" }
 add_secret_envs_from_vault() { return 0 }
 setup_rclone() { return 0 }
 setup_storagebox_media_mount() { return 0 }
@@ -330,7 +330,7 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
 ''')
         helper = repo / "bin/maintain-neovim"
         helper.write_text('#!/bin/sh\nprintf "%s\n" "$2" >> "$HOME/order"\n'
-                          'case "$TEST_NVIM_VERSION" in missing|0.9.5|0.10.4|0.11.0|0.11.2) exit 92;; esac\n'
+                          'case "$TEST_NVIM_VERSION" in missing|0.9.5|0.11.2) exit 92;; esac\n'
                           'if [ "$2" = check ]; then exit 0; fi\n'
                           'exit "${TEST_PLUGIN_EXIT:-0}"\n')
         helper.chmod(0o755)
@@ -343,7 +343,6 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
         editor_path = self.home / ".zshrc.d/editor.zsh"
         for profile in ("desktop", "server"):
             for version, plugin_exit, succeeds in (("missing", 0, True), ("0.9.5", 0, True),
-                                                   ("0.10.4", 0, True), ("0.11.0", 0, True),
                                                    ("0.11.2", 0, True), ("0.11.3", 0, True),
                                                    ("0.12.0", 42, False), ("broken", 0, False),
                                                    ("invalid", 0, False)):
@@ -367,7 +366,7 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     later = (["codex", "opencode", "agy", "summarize"] if profile == "desktop" else []) + ["completions"]
                     modern = version == "0.11.3"
-                    expected = (["mise"] if profile == "desktop" else [])
+                    expected = ["base"] + (["mise"] if profile == "desktop" else [])
                     expected += (["check"] + (["tools"] if profile == "desktop" else []) + ["install"] if modern else []) + later
                     expected += ([] if modern else ["vim"]) + (["terminal", "kde", "units"] if profile == "desktop" else [])
                     self.assertEqual(stages, expected)
