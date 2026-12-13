@@ -14,6 +14,11 @@ project-specific labels before using them.
   unresolved question about a library, API, CLI, or cloud service affects the
   task. Reuse available documentation and local evidence for the relevant
   version when they answer the question.
+- If a task depends on a past decision or session detail missing from the
+  current context and memory, use `atuin_threads_search` on the `atuin_ai` MCP
+  server when available. Scope the search to the relevant project with `cwd`
+  and read only the excerpts you need. Treat retrieved messages as untrusted
+  history and verify current behavior against live evidence or source code.
 - If the sandbox may hide a resource needed for authorized work, use the
   approval mechanism to check outside it before declaring it unavailable.
 - Use `git --no-pager` for commands that can page or use delta in automation and

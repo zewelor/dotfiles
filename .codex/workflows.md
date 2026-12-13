@@ -3,9 +3,9 @@
 ## Deferred follow-ups
 
 - Use the destination the user requests. Otherwise, track agreed project work
-  in Linear. Update the existing issue or create a Backlog issue. Record the
-  conditions for starting and closing it. Set a due date only for a real
-  deadline. Follow [Linear issues](#linear-issues) before writing.
+  in Linear. Update the existing issue or create one. Record the conditions
+  for starting and closing it. Set a due date only for a real deadline.
+  Follow [Linear issues](#linear-issues) before writing.
 - Use Google Tasks for personal tasks and reminders tied to an agreed date or
   scheduled event. If the project work is in Linear, add a linked Google Task
   only when a separate reminder is needed.
@@ -24,6 +24,14 @@
   acceptance criteria, including required delivery and runtime checks. Keep
   the issue open with an accurate status and the missing evidence or decision
   when criteria are unmet.
+- Use `In Progress` only for active work, `Todo` for selected work ready to
+  start, `Backlog` for agreed work deferred until capacity allows, and
+  `Ideas` for uncommitted proposals.
+- Use `Blocked` when work must wait for a dependency, decision or observation
+  period. Record what lets work resume. Recheck that condition during status
+  reviews, even after the review date passes.
+- Mark verified work `Done`. Track optional improvements separately when
+  agreed. Keep collection issues open indefinitely only by explicit request.
 - Reconcile the description, checklist and status with concise edits to
   existing information. Skip writes when current. Keep work history out of the
   description. Comment on explicit request or optionally with a short closing
