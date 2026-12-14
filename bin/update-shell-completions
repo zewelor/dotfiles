@@ -16,12 +16,13 @@ trap '[[ -z "$temp_file" ]] || rm -f -- "$temp_file"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
 
-for tool in sourcetap gog opencode dockerfmt codex mise fabric just; do
+for tool in "${cached_completion_tools[@]}"; do
   resolve_optional_tool_with_mise_shims "$tool"
   [[ -n "$REPLY" ]] || continue
   command_path="$REPLY"
   case "$tool" in
     opencode) args=(--completions zsh) ;;
+    openshell) args=(completions zsh) ;;
     just)
       args=(JUST_COMPLETE=zsh "$command_path")
       command_path=env
@@ -46,9 +47,9 @@ for tool in sourcetap gog opencode dockerfmt codex mise fabric just; do
   if [[ $tool == fabric ]]; then
     # Accept both --pattern=value and --pattern value in Zsh's _arguments.
     sed -i "s/{-p,--pattern}'/{-p,--pattern=}'/" "$temp_file"
-  elif [[ $tool == just ]]; then
-    # The cache is autoloaded as _just. Run the generated handler on the first Tab.
-    sed -i 's/^compdef _clap_dynamic_completer_just just$/_clap_dynamic_completer_just "$@"/' "$temp_file"
+  elif [[ $tool == (gog|just|openshell) ]]; then
+    # On first Tab, autoload needs to call the handler instead of registering it.
+    sed -Ei '$s/^compdef ([^ ]+) [^ ]+$/\1 "$@"/' "$temp_file"
   fi
   if [[ ! -s "$temp_file" ]] || ! /bin/zsh -f -n "$temp_file"; then
     print -u2 -- "Invalid $tool completion; keeping the previous file."

@@ -1,4 +1,4 @@
-# Expose shortcuts and cached completions for clients available in the current shell.
+# Expose shortcuts for clients available in the current shell.
 # Keep the shell and session files in the workspace after the client exits.
 _ai_create_tmp_workspace() {
   local workspace_root="${TMPDIR:-/tmp}"
@@ -69,11 +69,6 @@ if has codex; then
       CODEX_HOME="$codex_home" command codex "$@"
     }
   fi
-
-  if [[ -s "$ZSH_CACHE_DIR/completions/_codex" ]]; then
-    autoload -Uz _codex
-    zpcompdef _codex codex codexgo
-  fi
 fi
 
 if has opencode; then
@@ -87,11 +82,6 @@ if has opencode; then
       _ai_create_tmp_workspace || return 1
       opencode "$PWD" "$@"
     }
-  fi
-
-  if [[ -s "$ZSH_CACHE_DIR/completions/_opencode" ]]; then
-    autoload -Uz _opencode
-    zpcompdef _opencode opencode oc
   fi
 fi
 

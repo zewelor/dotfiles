@@ -1,5 +1,5 @@
-# Shared helper functions for dotfiles
-# Sourced by both install script and .zshrc
+# Shared by the installer, Zsh startup and maintenance scripts.
+cached_completion_tools=(sourcetap gog opencode dockerfmt codex mise fabric just openshell)
 
 # Check if a command exists
 has() { command -v "${1:-}" >/dev/null 2>&1; }

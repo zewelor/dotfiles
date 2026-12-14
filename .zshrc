@@ -1064,6 +1064,8 @@ for file in "$HOME"/.zsh/_after_local/*.zsh(N); do
   source "$file"
 done
 
+register_cached_completions
+
 if has "mise"; then
   # Helper function to target config.local.toml for machine-specific tools
   mise-local() {

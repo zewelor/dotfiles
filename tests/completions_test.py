@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ("sourcetap", "gog", "opencode", "dockerfmt", "codex")
+TOOLS = ("sourcetap", "gog", "opencode", "dockerfmt", "codex", "openshell")
 MISE = shutil.which("mise")
 
 
@@ -52,7 +52,8 @@ printf '%s\\n' '#compdef {name}' '_{name}() {{ :; }}'
         self.assertFalse(startup_log.exists(), "refresh sourced the user's .zshenv")
         self.assertEqual(self.log.read_text().splitlines(), [
             "sourcetap:completion zsh", "gog:completion zsh",
-            "opencode:--completions zsh", "dockerfmt:completion zsh", "codex:completion zsh"])
+            "opencode:--completions zsh", "dockerfmt:completion zsh", "codex:completion zsh",
+            "openshell:completions zsh"])
         for tool in TOOLS:
             self.assertIn(f"_{tool}()", (self.cache / f"_{tool}").read_text())
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()),
@@ -254,30 +255,53 @@ printf '%s\\n' '#compdef gog' '_gog() { :; }'
                 self.assertEqual(loaded, expected)
                 self.assertTrue((self.cache / "_gog").exists())
 
-    def test_loading_cached_completions_never_executes_tools(self):
-        self.cache.mkdir(parents=True)
+    def test_cached_completions_load_on_first_use_without_running_generators(self):
         for tool in TOOLS:
-            self.tool(tool, f'echo {tool} >> "$CALLS"; exit 99\n')
-            (self.cache / f"_{tool}").write_text(f"#compdef {tool}\n_{tool}() {{ :; }}\n")
+            self.good_tool(tool)
+        for tool, handler in (("gog", "_gog"), ("just", "_clap_dynamic_completer_just"),
+                              ("openshell", "_clap_dynamic_completer_openshell")):
+            self.tool(tool, f"""echo {tool} >> "$CALLS"
+cat <<'EOF'
+#compdef {tool}
+{handler}() {{ print -r -- "{tool}:$1"; }}
+compdef {handler} {tool}
+EOF
+""")
+        result = self.refresh()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        self.log.unlink()
         result = subprocess.run(["/usr/bin/zsh", "-f", "-c", '''
 set -eu
 ZSH_CACHE_DIR="$XDG_CACHE_HOME/zinit"
-fpath=("$ZSH_CACHE_DIR/completions" $fpath)
 queued=()
 zpcompdef() { queued+=("${(j: :)@}"); }
+replay_completions() { for definition in "${queued[@]}"; do compdef ${(z)definition}; done; }
 source "$1/.zsh/helpers.zsh"
-source "$1/.zsh/_after_local/ai-clients.zsh"
 source "$1/.zsh/completions.zsh"
+source "$1/.zsh/_after_local/ai-clients.zsh"
+register_cached_completions
 autoload -Uz compinit
 compinit -u -D
-for definition in "${queued[@]}"; do compdef ${(z)definition}; done
-for tool in sourcetap gog dockerfmt codex opencode; do
+# Simulate a dump created before these files existed.
+fpath=("$ZSH_CACHE_DIR/completions" $fpath)
+# A plain alias should leave any existing completion for oc alone.
+compdef _files oc
+replay_completions
+for tool in "${@:2}"; do
   [[ "${_comps[$tool]}" == "_$tool" ]] || exit 1
+  "${_comps[$tool]}" first
 done
-[[ "${_comps[codexgo]}" == _codex && "${_comps[oc]}" == _opencode ]]
-''', "test", str(ROOT)], env=self.env, text=True, capture_output=True)
+[[ "${_comps[codexgo]}" == _codex && "${aliases[oc]}" == opencode && "${_comps[oc]}" == _files ]] || exit 1
+
+# Local registrations queued before the defaults must keep priority.
+compdef _files gog codexgo
+replay_completions
+[[ ${_comps[gog]} == _files && ${_comps[codexgo]} == _files ]]
+''', "test", str(ROOT), *TOOLS, "just"], env=self.env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.log.exists())
+        self.assertEqual(result.stdout.splitlines(), ["gog:first", "openshell:first", "just:first"])
 
 
 if __name__ == "__main__":

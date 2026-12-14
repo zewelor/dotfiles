@@ -129,9 +129,9 @@ files remain links to the repository.
 ## Shell completions
 
 `./install` and `update-all` run `bin/update-shell-completions` after installing
-or updating tools. It generates static Zsh completions for installed Sourcetap,
-gog, OpenCode, dockerfmt, Codex, mise, and just CLIs. If Fabric is installed, the refresh
-downloads its Zsh completion from the matching release tag. Shell startup only
+or updating tools. It caches Zsh completions for installed commands listed
+in [`cached_completion_tools`](.zsh/helpers.zsh). For Fabric, it downloads the
+completion script from the matching release tag. Shell startup only
 registers cached files. A failed refresh leaves the previous completion file
 intact and returns an error.
 
