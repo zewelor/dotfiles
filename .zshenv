@@ -7,6 +7,9 @@ fpath=( /usr/lib/python3/dist-packages/argcomplete/bash_completion.d "${fpath[@]
 
 export DEFAULT_AI_AGENT="${DEFAULT_AI_AGENT:-codex}"
 
+# Opt out of telemetry in tools that honor this variable (e.g. Claude Code).
+export DISABLE_TELEMETRY=1
+
 # Keep mise available without installing precmd/chpwd activation hooks.
 path=(
   "$HOME/.local/bin"
