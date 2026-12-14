@@ -24,6 +24,9 @@ project-specific labels before using them.
 - Use `git --no-pager` for commands that can page or use delta in automation and
   agent analysis. Use plain `git diff` only for requested human-facing pager
   output. Leave global pager settings alone.
+- Use `$planning-and-writing:writing-for-agents` when the task is to draft,
+  revise or review agent prompts, prompt ideas, skills or other agent-facing
+  instructions. Prefer the source copy a project specifies.
 - Author skills maintained by `~/personal/agents-skills` in that repository.
   Follow its `AGENTS.md` to locate the source skill. Treat copies under
   `~/.agents` and the Codex plugin cache as installed copies.
