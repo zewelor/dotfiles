@@ -30,9 +30,6 @@ setopt globdots               # Include hidden files (those starting with a dot)
 setopt nullglob               # Allows filename patterns which match no files to expand to a null string, rather than themselves
 setopt noflowcontrol          # Disable flow control (e.g., prevent Ctrl-S and Ctrl-Q from stopping output)
 setopt ignore_eof             # Require explicit exit/logout instead of closing the shell with Ctrl+D
-if is_interactive; then
-  stty susp undef             # Disable Ctrl+Z suspend (redundant with tmux zoom binding on C-z)
-fi
 setopt interactivecomments    # Enable the use of comments in interactive shells
 typeset -U path fpath
 
@@ -79,15 +76,6 @@ export KEYTIMEOUT=1
 # Zinit
 #
 
-
-#################################################################
-# FUNCTIONS TO MAKE CONFIGURATION LESS VERBOSE
-#
-
-zload()    { zinit load                           "${@}"; }
-zsnippet() { zinit snippet                        "${@}"; }
-has()      { type "${1:?too few arguments}" &>/dev/null   }
-
 ### Added by zinit's installer
 # Global zinit paths for current user
 ZINIT_SCRIPT_REL=".zinit/bin/zinit.zsh"
@@ -98,6 +86,10 @@ autoload -Uz _zinit
 (( $+_comps )) && _comps[zinit]=_zinit
 unalias zi 2>/dev/null  # Remove zinit's zi alias to preserve zoxide's zi
 ### End of zinit's installer chunk
+
+if is_interactive; then
+  stty susp undef             # Disable Ctrl+Z suspend (redundant with tmux zoom binding on C-z)
+fi
 
 # Url quotes magic
 autoload -Uz bracketed-paste-url-magic
@@ -994,12 +986,9 @@ export_on_demand_env() {
   echo "Environment variable '$ENV_NAME' has been exported."
 }
 
-# Includes, it needs to be here to prevent some fuckups with atuin ctrl + r
-# Load only .zsh files directly under ~/.zsh; this loop does not recurse.
+# Load shared modules, including vi keymaps, before Atuin binds Ctrl+R.
 for file in $HOME/.zsh/*.zsh; do
-  source $file
-  # echo "Sourced $file"
-  # echo "Bindkey `bindkey |grep 'R'`"
+  [[ $file == "$HOME/.zsh/helpers.zsh" ]] || source "$file"
 done
 
 # Keep the larger native history limit unless Atuin search starts successfully.
