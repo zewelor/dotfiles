@@ -6,7 +6,7 @@ if [[ "$XDG_CURRENT_DESKTOP" == *"KDE"* ]]; then
     alias rekde="kquitapp5 plasmashell || killall plasmashell && kstart5 plasmashell"
   fi
 
-  if [ -x "$(command -v mixxx)" ]; then
+  if [[ -x ${commands[mixxx]} ]]; then
     function start-dj () {
       cpu_performance
       kwriteconfig5 --file kscreenlockerrc --group Daemon --key Autolock false
