@@ -224,20 +224,11 @@ function cdls() {
   cd -- "$dir"
 }
 
-if has "tmuxinator" || (has "mise" && mise which tmuxinator &>/dev/null); then
+if has "tmuxinator"; then
+  # Older installs may still have the upstream completion for tmuxinator only.
+  zpcompdef -n _tmuxinator mux
   mux() {
     command tmuxinator "$@"
-  }
-
-  setup_tmuxinator_completion() {
-    zinit ice as"completion" mv"tmuxinator.zsh -> _tmuxinator"
-    zinit snippet https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.zsh
-
-    if (( $+functions[zcompdef] )); then
-      zcompdef _tmuxinator mux tmuxinator
-    elif (( $+functions[compdef] )); then
-      compdef _tmuxinator mux tmuxinator
-    fi
   }
 fi
 
@@ -249,16 +240,10 @@ zinit wait"1" lucid for \
     # Hash holding paths that shouldn't be grepped (globbed) – blacklist for slow disks, mounts, etc.
     # https://github.com/zdharma-continuum/fast-syntax-highlighting/blob/cf318e06a9b7c9f2219d78f41b46fae6e06011fd9/CHANGELOG.md?plain=1#L104
     typeset -gA FAST_BLIST_PATTERNS; FAST_BLIST_PATTERNS[/mnt/*]=1
-    ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay
-    # Set up zoxide completion for z and cd (after compinit)
-    # Note: zoxide's own compdef runs before compinit, so we must set it up here
-    (( $+functions[__zoxide_z_complete] )) && compdef __zoxide_z_complete z cd
   " \
     zdharma-continuum/fast-syntax-highlighting \
   light-mode atinit"ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=80" atload"_zsh_autosuggest_start" \
-    zsh-users/zsh-autosuggestions \
-  blockf atpull'zinit creinstall -q .' \
-    zsh-users/zsh-completions
+    zsh-users/zsh-autosuggestions
 
 #
 # Aliases
@@ -1064,8 +1049,6 @@ for file in "$HOME"/.zsh/_after_local/*.zsh(N); do
   source "$file"
 done
 
-register_cached_completions
-
 if has "mise"; then
   # Helper function to target config.local.toml for machine-specific tools
   mise-local() {
@@ -1102,27 +1085,12 @@ if [[ -d "$agent_browser_skills_dir" ]]; then
 fi
 unset agent_browser_skills_dir
 
-# Lazy-load complist only when you press TAB the first time
-_lazy_tab_complete() {
-  zmodload -i zsh/complist
-  bindkey -M menuselect '^[ ' send-break 2>/dev/null   # (ignore; see next line)
-  bindkey -M menuselect '^[' send-break                # ESC closes the menu
-
-  # After first run, replace TAB back to normal (so this runs only once)
-  bindkey '^I' expand-or-complete
-
-  zle expand-or-complete
-}
-zle -N _lazy_tab_complete
-bindkey '^I' _lazy_tab_complete
-
-# Only call the completion hook when tmuxinator defined it during shell init.
-(( $+functions[setup_tmuxinator_completion] )) && setup_tmuxinator_completion
-
 # Auto-select starship config based on REMOTE_FS environment variable
 # REMOTE_FS=1 indicates a slow/network filesystem mount (e.g., SSHFS)
 if [[ -n "${REMOTE_FS:-}" ]]; then
   export STARSHIP_CONFIG="${HOME}/.config/starship-network-fs.toml"
+  # A Zinit refresh can persist the remote Git override in the dump.
+  ZINIT[ZCOMPDUMP_PATH]="${ZDOTDIR:-$HOME}/.zcompdump-remote"
 else
   export STARSHIP_CONFIG="${HOME}/.config/starship.toml"
 fi
@@ -1166,16 +1134,37 @@ if [[ -n "$SSH_AUTH_SOCK" && "$SSH_AUTH_SOCK" != "$HOME/.ssh/ssh_auth_sock" ]]; 
   ensure_symlink_target "$SSH_AUTH_SOCK" "$HOME/.ssh/ssh_auth_sock"
 fi
 
-# Disable git completion on remote filesystems to avoid lag
-# When REMOTE_FS is set (e.g., SSHFS mounts), use simple file completion instead
-if [[ -n "${REMOTE_FS:-}" ]]; then
-  # Override git completion with simple file completion to avoid I/O lag
-  # zcompdef is zinit's wrapper around compdef - we prefer it for consistency
-  # with other completions in this zshrc, but fall back to standard compdef
-  # if zinit hasn't loaded yet (e.g., in minimal/non-interactive shells)
-  if (( $+functions[zcompdef] )); then
-    zcompdef _files git
-  elif (( $+functions[compdef] )); then
+_setup_completions() {
+  # Make plugin completions available to the first compinit on a fresh install.
+  zinit light-mode blockf atpull'zinit creinstall -q .' \
+    for zsh-users/zsh-completions
+
+  register_cached_completions
+
+  zicompinit || return 1
+  zicdreplay || return 1
+  if (( $+functions[__zoxide_z_complete] )); then
+    compdef __zoxide_z_complete z cd
+  fi
+
+  # Avoid expensive Git completion on remote filesystems.
+  if [[ -n "${REMOTE_FS:-}" ]]; then
     compdef _files git
   fi
+}
+
+_lazy_completion() {
+  # Load the optional menu before compinit so it can register menu-select.
+  if zmodload -i zsh/complist; then
+    bindkey -M menuselect '^[ ' send-break '^[' send-break
+  fi
+  _setup_completions || return 1
+  # compinit has installed the standard widgets for subsequent requests.
+  _main_complete "$@"
+}
+if is_interactive; then
+  zle -C expand-or-complete .expand-or-complete _lazy_completion
+  zle -C list-choices .list-choices _lazy_completion
+else
+  _setup_completions || return 1
 fi

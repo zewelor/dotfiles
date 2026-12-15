@@ -23,7 +23,7 @@ class ShellStartupTests(unittest.TestCase):
             env.pop(name, None)
         command = ["/usr/bin/zsh", "-f", "-c", script, "test", str(ROOT), *map(str, args)]
         if not tty:
-            return subprocess.run(command, env=env, capture_output=True, text=True)
+            return subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         master, slave = pty.openpty()
         try:
             result = subprocess.run(command, env=env, stdin=slave, stdout=slave,
@@ -212,6 +212,97 @@ profile=$2; version=$3; lookup_status=$4
                 self.assertIn(expected, result.stdout)
                 self.assertIn("reached-end", result.stdout)
                 self.assertEqual("getconf-called" in result.stderr, profile == "desktop")
+
+    def test_first_completion_before_deferred_plugins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / ".zsh").symlink_to(ROOT / ".zsh")
+            zinit = home / ".zinit/bin/zinit.zsh"
+            zinit.parent.mkdir(parents=True)
+            zinit.write_text('''autoload -Uz is-at-least compinit
+typeset -gA ZINIT
+ZSH_CACHE_DIR="$XDG_CACHE_HOME/zinit"
+fpath=("$ZSH_CACHE_DIR/completions" $fpath)
+zinit() { : }
+zpcompdef() { ZINIT_COMPDEF_REPLAY+=("$*") }
+zicompinit() { compinit -i -d "${ZINIT[ZCOMPDUMP_PATH]:-$ZDOTDIR/.zcompdump}" }
+zicdreplay() {
+    local registration
+    for registration in "${ZINIT_COMPDEF_REPLAY[@]}"; do compdef ${=registration}; done
+}
+''')
+            (home / "only-match").touch()
+            cache = home / "zinit/completions"
+            cache.mkdir(parents=True)
+            (cache / "_codex").write_text("compadd -- syntheticComplete\n")
+            # Older Zinit installs can still point at tmuxinator's own script.
+            (cache / "_tmuxinator").write_text("#compdef _tmuxinator tmuxinator\n")
+            for remote, handler, menu, tty in [
+                ("1", "_files", True, True),
+                ("", "_git", True, True),
+                ("", "_git", False, True),
+                ("", "_git", False, False),
+            ]:
+                result = self.run_zsh(r'''export HOME=$2 ZDOTDIR=$2 XDG_STATE_HOME=$2 XDG_CACHE_HOME=$2
+export DOTFILES_PROFILE=server PATH=/usr/bin:/bin TMUX=test REMOTE_FS=$3
+unset ZSHRC_SKIP_CUSTOMIZATIONS SSH_AUTH_SOCK ZSH_CACHE_DIR
+codex() { : }
+tmuxinator() { : }
+kubectl() {
+    case "$*" in
+        "cnpg version"|"krew install "*) return 0 ;;
+        "cnpg completion zsh")
+            print 'compdef _kubectl-cnpg kubectl-cnpg'
+            return "$cnpg_status" ;;
+        *) return 1 ;;
+    esac
+}
+if [[ $4 == False ]]; then
+    zmodload() {
+        [[ $* == *zsh/complist* ]] && return 1
+        builtin zmodload "$@"
+    }
+fi
+source "$1/.zshrc" || exit 1
+# A failed generator can still have printed a partial script.
+if [[ ! -t 0 ]]; then
+    cnpg_status=42 start-k8s-work
+    [[ $? == 42 && -z ${_comps[kubectl-cnpg]} ]] || exit 9
+fi
+cnpg_status=0
+start-k8s-work || exit 8
+if [[ -t 0 ]]; then
+    (( ! ${+_comps} )) || exit 2
+    cd "$HOME" || exit 3
+    # vared completes variable values by default. Select the command's
+    # context explicitly to exercise the handler registered by the first key.
+    if [[ -n $REMOTE_FS ]]; then
+        feed_keys() { zle -U $'git only-m\x04\r'; }
+        compcontext=git
+        expected='git only-m'
+    elif [[ $4 == False ]]; then
+        feed_keys() { zle -U $'codexgo synt\t\r'; }
+        compcontext=codexgo
+        expected='codexgo syntheticComplete'
+    else
+        feed_keys() { zle -U $'echo only-m\t\r'; }
+        expected='echo only-match'
+    fi
+    add-zle-hook-widget line-init feed_keys || exit 4
+    vared -c line || exit 5
+    [[ $line == "$expected" ]] || { print -ru2 -- "got <$line>, expected <$expected>"; exit 6; }
+    if [[ $4 == True ]]; then
+        [[ ${widgets[menu-select]} == completion:* ]] || exit 7
+    fi
+fi
+# A plugin refresh can persist the current registrations.
+if [[ -n $REMOTE_FS ]]; then compdump; fi
+print -r -- "${_comps[git]} ${_comps[extract]} ${_comps[kubectl-cnpg]} ${_comps[mux]}"
+''', home, remote, menu, tty=tty)
+                self.assertEqual(result.returncode, 0, (remote, menu, tty, result.stderr))
+                if remote:
+                    self.assertIn("only-match", result.stdout)
+                self.assertIn(f"{handler} _extract_completion _kubectl-cnpg _tmuxinator", result.stdout, result.stderr)
 
     def test_cache_directory_creation_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:

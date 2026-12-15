@@ -87,9 +87,13 @@ if has "kubectl"; then
     zinit light-mode from"gh-r" as"program" for @derailed/k9s
     zinit light-mode from"gh-r" as"program" mv"krew-* -> kubectl-krew" for @kubernetes-sigs/krew
 
-    # cnpg plugin completion
+    # Only load a complete script from a successful generator.
     if kubectl cnpg version &>/dev/null; then
-      source <(kubectl cnpg completion zsh)
+      local cnpg_completion
+      cnpg_completion=$(kubectl cnpg completion zsh) || return $?
+      # Before the first Tab, queue the generated script's compdef with Zinit.
+      (( $+functions[compdef] )) || functions -c zpcompdef compdef || return 1
+      eval "$cnpg_completion" || return $?
     fi
 
     helm_template_debug_with_deps() {

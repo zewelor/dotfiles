@@ -167,6 +167,13 @@ symlinks are reused without running `mkdir`. The desktop glibc compatibility
 check uses shell string expansion; unsupported libc checks retain the existing
 fzf history fallback.
 
+The first completion request (Tab, Ctrl+D or `=` in normal mode) initializes
+completion and handles that same keypress. This may take longer on a fresh
+install or when Zsh rebuilds its completion dump. Scripts that source `.zshrc`
+without a terminal still get completions immediately. Syntax highlighting and
+autosuggestions load in the background. If a completion is renamed without
+changing the file count, run `zinit compinit` and open a new shell.
+
 Both profiles use Zsh’s native vi mode. Open a new shell after migrating from
 `zsh-vi-mode`. A blinking bar marks insert mode and a block marks normal mode
 in terminals that support cursor shapes. Use `Esc` and `i` to switch modes.
