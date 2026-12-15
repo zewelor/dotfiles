@@ -82,6 +82,8 @@ ZINIT_SCRIPT_REL=".zinit/bin/zinit.zsh"
 ZINIT_SCRIPT="${HOME}/${ZINIT_SCRIPT_REL}"
 
 source "${ZINIT_SCRIPT}"
+# On first startup Zinit creates the shim directory after checking PATH.
+(( ${path[(Ie)$ZPFX/bin]} )) || path=("$ZPFX/bin" "${path[@]}")
 autoload -Uz _zinit
 (( $+_comps )) && _comps[zinit]=_zinit
 unalias zi 2>/dev/null  # Remove zinit's zi alias to preserve zoxide's zi
@@ -103,14 +105,8 @@ zle -N self-insert url-quote-magic
 
 # zinit ice as"completion" mv"chezmoi* -> _chezmoi"; zinit snippet https://github.com/twpayne/chezmoi/blob/master/completions/chezmoi.zsh
 
-# Local snippets
-
-zinit light-mode lucid for \
-  zdharma-continuum/zinit-annex-bin-gem-node \
-  zdharma-continuum/zinit-annex-link-man \
-  zdharma-continuum/zinit-annex-patch-dl \
-  zdharma-continuum/zinit-annex-binary-symlink \
-  zdharma-continuum/z-a-submods
+# Register sbin before loading programs.
+zinit light zdharma-continuum/zinit-annex-bin-gem-node
 
 #
 # Programs
@@ -156,7 +152,6 @@ if has "tmux"; then
   }
 fi
 
-zinit ice wait"1" lucid from"gh-r" sbin"fzf" ; zinit light junegunn/fzf
 export ZSH_FZF_HISTORY_SEARCH_FZF_EXTRA_ARGS="--height 40% --reverse"
 
 # Catppuccin Latte theme for fzf (transparent background)
@@ -168,25 +163,22 @@ export FZF_DEFAULT_OPTS=" \
 --color=selected-bg:#BCC0CC \
 --color=border:#9CA0B0,label:#4C4F69"
 
-# A cat clone with syntax highlighting and Git integration.
-zinit light-mode from"gh-r" sbin"bat" mv"bat-*/bat -> bat" for @sharkdp/bat
-
-# A viewer for git and diff output
-zinit light-mode from"gh-r" sbin"delta" mv"delta-*/delta -> delta" for @dandavison/delta
-
-# eza - modern ls replacement with icons and git integration
-zinit light-mode from"gh-r" sbin"eza" for @eza-community/eza
+# Persistent sbin wrappers are available before deferred plugins load.
+zinit light-mode wait"1" lucid from"gh-r" for \
+  sbin"fzf" @junegunn/fzf \
+  sbin"bat" mv"bat-*/bat -> bat" @sharkdp/bat \
+  sbin"delta" mv"delta-*/delta -> delta" @dandavison/delta \
+  sbin"eza" @eza-community/eza
 alias l='ls -1a'
 alias ll='ls -lh'
 alias la='ls -lah'
 alias lt='ls -T'  # tree view
 
-# zoxide - smarter cd with frecency
-zinit light-mode from"gh-r" sbin"zoxide" for @ajeetdsouza/zoxide
+# Run the plugin binary directly to avoid starting a second Zsh via sbin.
+zinit light-mode from"gh-r" sbin"zoxide" \
+  atload'eval "$(./zoxide init zsh)"' for @ajeetdsouza/zoxide
 
-if has "zoxide"; then
-  eval "$(zoxide init zsh)"
-
+if (( $+functions[__zoxide_z] )); then
   function cd() {
     __zoxide_z "$@"
   }

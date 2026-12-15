@@ -289,7 +289,7 @@ load_prompt
 ''')
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_first_completion_before_deferred_plugins(self):
+    def test_first_startup_before_deferred_plugins(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
             (home / ".zsh").symlink_to(ROOT / ".zsh")
@@ -297,6 +297,8 @@ load_prompt
             zinit.parent.mkdir(parents=True)
             zinit.write_text('''autoload -Uz is-at-least compinit
 typeset -gA ZINIT
+# On first startup Zinit creates the shim directory after checking PATH.
+ZPFX="$HOME/.zinit/polaris"
 ZSH_CACHE_DIR="$XDG_CACHE_HOME/zinit"
 fpath=("$ZSH_CACHE_DIR/completions" $fpath)
 zinit() { : }
@@ -307,6 +309,9 @@ zicdreplay() {
     for registration in "${ZINIT_COMPDEF_REPLAY[@]}"; do compdef ${=registration}; done
 }
 ''')
+            shim = home / ".zinit/polaris/bin/eza"
+            shim.parent.mkdir(parents=True)
+            shim.symlink_to("/usr/bin/true")
             (home / "only-match").touch()
             cache = home / "zinit/completions"
             cache.mkdir(parents=True)
@@ -337,6 +342,7 @@ if [[ $4 == False ]]; then
     }
 fi
 source "$1/.zshrc" || exit 1
+[[ $(whence -p eza) == "$ZPFX/bin/eza" ]] || { print -u2 "eza shim missing from PATH"; exit 10; }
 # A failed generator can still have printed a partial script.
 if [[ ! -t 0 ]]; then
     cnpg_status=42 start-k8s-work
