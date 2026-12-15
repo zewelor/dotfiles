@@ -1145,6 +1145,11 @@ fi
 
 [[ -z "${TMUX:-}" ]] && _title_terminal_pwd
 
+# Register after Starship so re-sourcing keeps its keymap widget in the chain.
+if is_interactive && [[ ${TERM:-dumb} != dumb ]]; then
+  _vi_setup_cursor
+fi
+
 # Prefer the system-provided GCR ssh-agent on desktop.
 # This avoids spawning ad-hoc ssh-agent processes (which can pile up over time).
 if is_desktop && [[ -z "${SSH_AUTH_SOCK:-}" ]]; then

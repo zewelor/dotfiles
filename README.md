@@ -165,8 +165,18 @@ Terminal titles expand Zsh prompt escapes and resolve the remote hostname using
 shell parameters. Existing completion-cache directories and matching SSH-agent
 symlinks are reused without running `mkdir`. The desktop glibc compatibility
 check uses shell string expansion; unsupported libc checks retain the existing
-fzf history fallback. Vi mode, Atuin, Starship, zoxide and deferred plugins keep
-their existing initialization order.
+fzf history fallback.
+
+Both profiles use Zsh’s native vi mode. Open a new shell after migrating from
+`zsh-vi-mode`. A blinking bar marks insert mode and a block marks normal mode
+in terminals that support cursor shapes. Use `Esc` and `i` to switch modes.
+Atuin keeps `Ctrl-R` in insert mode and `/` in normal mode when available.
+
+- Use `y`, `yy` or `Y` to copy and `p` or `P` to paste from Zsh’s cut buffer.
+  On Wayland, yanks without a register also copy through `wl-copy`. Deleting
+  or changing text leaves the system clipboard alone. With `wl-paste`, use
+  `gp` or `gP` in normal mode to paste system text after or before the cursor.
+- Use `ci"` or `ci(` to change text inside quotes or parentheses.
 
 See [the startup profiling report](docs/shell-startup-profile.md) for measurements
 and verification limits.

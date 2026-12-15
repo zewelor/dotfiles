@@ -27,7 +27,7 @@ class ShellStartupTests(unittest.TestCase):
         master, slave = pty.openpty()
         try:
             result = subprocess.run(command, env=env, stdin=slave, stdout=slave,
-                                    stderr=subprocess.PIPE, text=True)
+                                    stderr=subprocess.PIPE, text=True, timeout=5)
             os.close(slave)
             slave = None
             output = b""
@@ -135,6 +135,60 @@ ensure_symlink_target new "$link"
                 else:
                     self.assertFalse(link.is_symlink())
                     self.assertEqual(link.read_text(), "mine")
+
+    def test_native_vi_editing_and_cursor(self):
+        result = self.run_zsh(r'''
+unset WAYLAND_DISPLAY
+bindkey -e
+source "$1/.zsh/vim_mode.zsh" || exit 1
+_vi_setup_cursor
+bindkey -M viins '^R'
+# Change a word, then use tmux Home and End in insert mode.
+feed_keys() { zle -U $'git status\e0wcwdiff\e[1~#\e[4~!\r'; }
+add-zle-hook-widget line-init feed_keys || exit 1
+vared -c line
+print -r -- "edited=$line"
+''', tty=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("edited=#git diff!", result.stdout)
+        self.assertIn("history-incremental-search-backward", result.stdout)
+        self.assertRegex(result.stdout, r"(?s)\x1b\[5 q.*\x1b\[2 q.*\x1b\[5 q.*\x1b\[0 q")
+
+    def test_wayland_yank_cancel_and_paste_preserve_local_buffer(self):
+        result = self.run_zsh(r'''
+WAYLAND_DISPLAY=test
+wl-copy() { print -r -- "copied=$(cat)" >&2; }
+wl-paste() { print -rn -- X; }
+source "$1/.zsh/helpers.zsh"
+source "$1/.zsh/vim_mode.zsh" || exit 1
+_vi_setup_cursor
+# Visual yank, cancel, yank a line, discard a word, then paste system and local text.
+feed_keys() { zle -U $'red green\e0vllyy\e0yyw"_yw0gPP\r'; }
+add-zle-hook-widget line-init feed_keys || exit 1
+vared -c line
+print -r -- "edited=$line"
+''', tty=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("edited=red green\r\nXred green", result.stdout)
+        self.assertEqual(result.stderr.splitlines(), ["copied=red", "copied=red green"])
+
+    def test_wayland_counted_yank_respects_registers(self):
+        result = self.run_zsh(r'''
+WAYLAND_DISPLAY=test
+wl-copy() { print -r -- "copied=$(cat)" >&2; }
+source "$1/.zsh/helpers.zsh"
+source "$1/.zsh/vim_mode.zsh" || exit 1
+autoload -Uz add-zle-hook-widget
+# Counts on either side of a register must not resend the previous cut buffer.
+# Zero is a separate vi widget that also moves to the start of the line.
+feed_keys() { zle -U $'one two three four five\e0yw0"_2yw02"_0yw0"a2yw02w2yw0"aP\r'; }
+add-zle-hook-widget line-init feed_keys || exit 1
+vared -c line
+print -r -- "edited=$line"
+''', tty=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.splitlines(), ["copied=one ", "copied=three four "])
+        self.assertIn("edited=one two one two three four five", result.stdout)
 
     def test_atuin_gate_preserves_supported_unsupported_and_server_paths(self):
         rc = (ROOT / ".zshrc").read_text()
