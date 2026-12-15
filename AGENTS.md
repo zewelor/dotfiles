@@ -135,8 +135,8 @@ autoryzacji.
 - W iteracji uruchamiaj tylko sfokusowane sprawdzenia powiązane ze zmienionymi
   plikami. Raportuj dokładną komendę, wynik, ostrzeżenia i pominięte kroki.
 - Dla zmian helperów Vault uruchom `make test`.
-- Dla szerokich zmian shella, Stow, Vault albo finalnego handoffu uruchom
-  `make doctor`. To szybki, lokalny zestaw składni, dry-runów Stow, kontroli
+- Dla szerokich zmian shella, Stow lub Vault uruchom `make doctor`.
+  To szybki, lokalny zestaw składni, dry-runów Stow, kontroli
   wymaganych narzędzi i offline'owych testów Vault.
 - `make verify` uruchom dla zmian zależnych od realnego środowiska albo na
   wyraźną prośbę. Obejmuje także kontrolę driftu i start interaktywnego shella.
