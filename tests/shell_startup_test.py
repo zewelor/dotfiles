@@ -267,6 +267,28 @@ print -- "suggestions=${ZSH_AUTOSUGGEST_STRATEGY:-history}"
                         self.assertIn("suggestions=history", result.stdout)
                 self.assertEqual("getconf-called" in result.stderr, profile == "desktop")
 
+    def test_starship_fallback_and_retry_after_partial_init(self):
+        rc = (ROOT / ".zshrc").read_text()
+        setup = rc[rc.index("# Auto-select starship config"):rc.index("# Register after Starship")]
+        result = self.run_zsh('''unset STARSHIP_INITIALIZED MC_SID REMOTE_FS
+is_interactive() { return 0; }
+zinit() {
+    [[ $1 == light ]] || return 0
+    # Cached init sets both prompts before the continuation command fails.
+    PROMPT=starship RPROMPT=right PROMPT2=''
+    (( ++attempts > 1 )) || return 127
+}
+load_prompt() {
+''' + setup + '''
+}
+load_prompt
+[[ -n $PROMPT && $PROMPT != starship && -z $RPROMPT && -n $PROMPT2 ]] || exit 1
+load_prompt
+load_prompt
+[[ $attempts == 2 && $PROMPT == starship && $RPROMPT == right ]]
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_first_completion_before_deferred_plugins(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)

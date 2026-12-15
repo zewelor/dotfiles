@@ -1098,23 +1098,20 @@ else
   export STARSHIP_CONFIG="${HOME}/.config/starship.toml"
 fi
 
-# Fallback ZSH prompt for when Starship is not loaded (e.g. inside Midnight Commander).
-# Uses only built-in %-escapes — no forks, no subshells, instant rendering.
-# Overridden by Starship when it initializes.
-PROMPT='%F{208}%n%f%F{240}@%f%F{blue}%m%f %F{cyan}%~%f %(?.%F{green}❯%f.%F{red}❯%f) '
-
-# Initialize Starship prompt last to avoid recursive ZLE wrappers when using vi-mode/atuin.
-# We also use a guard to prevent multiple initializations if .zshrc is sourced again.
-# Skip Starship in automation/non-terminal shells, dumb terminals, and Midnight Commander.
-if is_interactive && [[ "${TERM:-dumb}" != dumb && -z "$STARSHIP_INITIALIZED" && -z "${MC_SID:-}" ]]; then
+# Preserve Starship's prompt on reload.
+if is_interactive && [[ "${TERM:-dumb}" != dumb && -z "${STARSHIP_INITIALIZED:-}" && -z "${MC_SID:-}" ]]; then
   zinit ice as"command" from"gh-r" \
             atclone"./starship init zsh > init.zsh; ./starship completions zsh > _starship" \
             atpull"%atclone" src"init.zsh"
-  zinit light starship/starship
-  STARSHIP_INITIALIZED=1
+  zinit light starship/starship && STARSHIP_INITIALIZED=1
 fi
 
-[[ -z "${TMUX:-}" ]] && _title_terminal_pwd
+# Cached init can overwrite both prompts before the continuation command fails.
+if [[ -z ${STARSHIP_INITIALIZED:-} ]]; then
+  PROMPT='%F{208}%n%f%F{240}@%f%F{blue}%m%f %F{cyan}%~%f %(?.%F{green}❯%f.%F{red}❯%f) '
+  RPROMPT=''
+  PROMPT2='%_> '
+fi
 
 # Register after Starship so re-sourcing keeps its keymap widget in the chain.
 if is_interactive && [[ ${TERM:-dumb} != dumb ]]; then
