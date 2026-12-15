@@ -192,25 +192,79 @@ print -r -- "edited=$line"
 
     def test_atuin_gate_preserves_supported_unsupported_and_server_paths(self):
         rc = (ROOT / ".zshrc").read_text()
-        start = rc.index("\nif is_desktop &&", rc.index("# Includes,"))
-        gate = rc[start:rc.index("# Local includes", start)]
-        for profile, version, status, expected in [
-            ("desktop", "glibc 2.42", 0, "atuinsh/atuin"),
-            ("desktop", "glibc 2.31", 0, "zsh-fzf-history-search"),
-            ("desktop", "", 1, "zsh-fzf-history-search"),
-            ("server", "", 99, "zsh-fzf-history-search"),
+        gate = rc[rc.index("export HISTSIZE="):rc.index("# Local includes")]
+        for profile, version, status, expected, mode, limit in [
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "ok", 10_000),
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "no-ctrl-r", 100_000),
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "no-slash", 100_000),
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "no-init", 100_000),
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "no-binary", 100_000),
+            ("desktop", "glibc 2.42", 0, "atuinsh/atuin", "broken", 100_000),
+            ("desktop", "glibc 2.31", 0, "zsh-fzf-history-search", "", 100_000),
+            ("desktop", "", 1, "zsh-fzf-history-search", "", 100_000),
+            ("server", "", 99, "zsh-fzf-history-search", "", 100_000),
         ]:
-            with self.subTest(profile=profile, version=version, status=status):
+            with self.subTest(profile=profile, version=version, mode=mode), tempfile.TemporaryDirectory() as temp:
+                plugin = Path(temp)
+                if mode != "no-binary":
+                    binary = plugin / "atuin"
+                    binary.write_text("#!/bin/sh\n" + ("exit 127" if mode == "broken" else "echo session"))
+                    binary.chmod(0o755)
+                if mode != "no-init":
+                    # Cached Atuin init binds search even if creating a session fails.
+                    init = '''if [[ -z $ATUIN_SESSION || $ATUIN_SHLVL != $SHLVL ]]; then
+    export ATUIN_SESSION=$(atuin uuid)
+fi
+zle -N atuin-search-viins
+zle -N atuin-search
+ZSH_AUTOSUGGEST_STRATEGY=(atuin)
+'''
+                    if mode != "no-ctrl-r":
+                        init += "bindkey -M viins '^R' atuin-search-viins\n"
+                    if mode != "no-slash":
+                        init += "bindkey -M vicmd '/' atuin-search\n"
+                    (plugin / "init.zsh").write_text(init)
                 result = self.run_zsh('''autoload -Uz is-at-least
+HISTSIZE=42 SAVEHIST=42
+profile=$2; version=$3; lookup_status=$4
+cd "$5" || exit 1
+PATH="$PWD"
+unset ATUIN_SESSION ATUIN_SHLVL ZSH_AUTOSUGGEST_STRATEGY WAYLAND_DISPLAY
+source "$1/.zsh/vim_mode.zsh" || exit 1
 is_desktop() { [[ "$profile" == desktop ]]; }
 getconf() { print -u2 -- getconf-called; print -r -- "$version"; return "$lookup_status"; }
-uname() { print -r -- x86_64; }
-zinit() { print -r -- "$@"; }
-profile=$2; version=$3; lookup_status=$4
-''' + gate + '\nprint -- reached-end', profile, version, status)
+MACHTYPE=arm64
+zinit() {
+    local arg
+    print -r -- "$@"
+    for arg; do
+        case $arg in
+            src*) source "${arg#src}" ;;
+            atload*) eval "${arg#atload}" ;;
+        esac
+    done
+}
+''' + gate + '''
+print -- reached-end $HISTSIZE $SAVEHIST
+bindkey -M viins '^R'
+bindkey -M vicmd '/'
+print -- "suggestions=${ZSH_AUTOSUGGEST_STRATEGY:-history}"
+''', profile, version, status, plugin)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(expected, result.stdout)
-                self.assertIn("reached-end", result.stdout)
+                self.assertIn(f"reached-end {limit} {limit}", result.stdout)
+                if expected == "atuinsh/atuin":
+                    self.assertIn("atuin-aarch64-unknown-linux-gnu.tar.gz", result.stdout)
+                    if mode == "ok":
+                        self.assertIn('"^R" atuin-search-viins', result.stdout)
+                        self.assertIn('"/" atuin-search', result.stdout)
+                        self.assertIn("suggestions=atuin", result.stdout)
+                    elif mode in ("no-ctrl-r", "no-slash"):
+                        self.assertIn(f"Keeping the Zsh history limit at {limit}", result.stderr)
+                    else:
+                        self.assertIn('"^R" history-incremental-search-backward', result.stdout)
+                        self.assertIn('"/" vi-history-search-backward', result.stdout)
+                        self.assertIn("suggestions=history", result.stdout)
                 self.assertEqual("getconf-called" in result.stderr, profile == "desktop")
 
     def test_first_completion_before_deferred_plugins(self):

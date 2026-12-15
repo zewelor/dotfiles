@@ -909,8 +909,6 @@ unsetopt SHARE_HISTORY
 # Store history in XDG compliant location
 export HISTFILE="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history"
 [[ ! -d ${HISTFILE:h} ]] && mkdir -p "${HISTFILE:h}"
-export HISTSIZE=1000000
-export SAVEHIST=1000000
 # Ignore trivial commands in history (note: Atuin does not read HISTORY_IGNORE; see history_filter in ~/.config/atuin/config.toml)
 export HISTORY_IGNORE="(ls|pwd|exit|curl)*"
 # Don't record commands that start with a space (zsh option)
@@ -1012,30 +1010,43 @@ for file in $HOME/.zsh/*.zsh; do
   # echo "Bindkey `bindkey |grep 'R'`"
 done
 
-# Keep the libc compatibility check without spawning a text-processing pipeline.
+# Keep the larger native history limit unless Atuin search starts successfully.
+export HISTSIZE=100000
 if is_desktop && glibc_version=$(getconf GNU_LIBC_VERSION) &&
   is-at-least '2.32' "${glibc_version##* }"; then
+  case $MACHTYPE in
+    aarch64|arm64) atuin_arch=aarch64 ;;
+    *)             atuin_arch=x86_64 ;;
+  esac
+  # Cached init binds search even if 'atuin uuid' fails. Run uuid once
+  # before sourcing init and preserve the current session on shell reload.
   zinit light-mode as"program" from"gh-r" \
-    bpick"$(
-      emulate -L zsh
-      typeset arch
-
-      case "$(uname -m)" in
-        x86_64)        arch="x86_64" ;;
-        aarch64|arm64) arch="aarch64" ;;
-        *)             arch="x86_64" ;;
-      esac
-
-      print -r -- "atuin-${arch}-unknown-linux-gnu.tar.gz"
-    )" \
+    bpick"atuin-${atuin_arch}-unknown-linux-gnu.tar.gz" \
     mv"atuin*/atuin -> atuin" \
     atclone"./atuin init zsh --disable-up-arrow > init.zsh; ./atuin gen-completions --shell zsh > _atuin" \
-    atpull"%atclone" src"init.zsh" for @atuinsh/atuin
+    atpull"%atclone" atload'
+      local session
+      if [[ -s ./init.zsh ]] && session=$(./atuin uuid) && [[ -n $session ]]; then
+        if [[ -z ${ATUIN_SESSION:-} || ${ATUIN_SHLVL:-} != $SHLVL ]]; then
+          export ATUIN_SESSION=$session ATUIN_SHLVL=$SHLVL
+        fi
+        # A partial init can register widgets before binding the search keys.
+        if source ./init.zsh && (( $+widgets[atuin-search-viins] && $+widgets[atuin-search] )) &&
+          [[ $(bindkey -M viins "^R") == *" atuin-search-viins" &&
+             $(bindkey -M vicmd "/") == *" atuin-search" ]]; then
+          HISTSIZE=10000
+        fi
+      fi
+    ' for @atuinsh/atuin
+  if (( HISTSIZE != 10000 )); then
+    print -u2 -- "Warning: Atuin search setup incomplete. Keeping the Zsh history limit at $HISTSIZE."
+  fi
 else
   zinit light-mode for joshskidmore/zsh-fzf-history-search
 fi
 
-unset glibc_version
+unset glibc_version atuin_arch
+export SAVEHIST=$HISTSIZE
 
 # Local includes
 if [[ -d "$HOME/.zshrc.d" ]]; then

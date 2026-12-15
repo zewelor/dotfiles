@@ -167,6 +167,18 @@ symlinks are reused without running `mkdir`. The desktop glibc compatibility
 check uses shell string expansion; unsupported libc checks retain the existing
 fzf history fallback.
 
+On desktop, Zsh limits native history to 10,000 entries for Up and vi navigation
+only after Atuin starts a session and binds both `Ctrl-R` and `/` to search.
+This startup check does not query the Atuin database.
+If Atuin cannot start a session in a new shell,
+`Ctrl-R`, `/` and autosuggestions use native history. Open a new shell after
+an Atuin failure. Sourcing `~/.zshrc` can leave its old bindings in memory.
+
+Servers and desktops without a working Atuin setup use a limit of 100,000 entries.
+To keep older entries, back up `${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history`
+before switching. Zsh can trim it on exit. Atuin stores its own history
+separately and supplies autosuggestions on supported desktops.
+
 The first completion request (Tab, Ctrl+D or `=` in normal mode) initializes
 completion and handles that same keypress. This may take longer on a fresh
 install or when Zsh rebuilds its completion dump. Scripts that source `.zshrc`
