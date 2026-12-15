@@ -643,6 +643,11 @@ actions on first use; add your own actions there when needed.
 - **Purpose**: `tat` handles current-directory tmux sessions, while `mux` runs tmuxinator project sessions
 - **Installation**: Automatic via `mise` in `./install` (`gem:tmuxinator`)
 
+For SSH sessions with agent forwarding, tmux uses `~/.ssh/ssh_auth_sock` as
+a stable link to the current agent socket. A new login can update this link
+for existing panes. If a regular file or directory occupies that path, Zsh
+reports the conflict and leaves it in place.
+
 **Session commands**:
 
 | Command | Behavior |

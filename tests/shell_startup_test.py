@@ -78,11 +78,24 @@ hostname() { return 127; }''', 'work')
             result = self.run_zsh('''source "$1/.zsh/helpers.zsh"
 set -e
 ensure_symlink_target missing "$2"
+readlink() { return 1; }
+symlink_points_to "$2" missing
 ensure_symlink_target missing "$2"
 ensure_symlink_target changed "$2"
 ''', link)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(os.readlink(link), "changed")
+
+    def test_unreadable_link_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            link = Path(temp) / "link"
+            link.symlink_to("original")
+            result = self.run_zsh('''source "$1/.zsh/helpers.zsh"
+zstat() { return 1; }
+ensure_symlink_target changed "$2"
+''', link)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(os.readlink(link), "original")
 
     def test_symlink_helper_stops_when_parent_creation_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -93,6 +106,35 @@ ensure_symlink_target missing "$2"
 ''', link)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(link.is_symlink())
+
+    def test_symlink_helper_preserves_conflicting_paths(self):
+        for conflict in ("file", "directory", "during-create", "during-rotation"):
+            with self.subTest(conflict=conflict), tempfile.TemporaryDirectory() as temp:
+                link = Path(temp) / "link"
+                if conflict == "file":
+                    link.write_text("mine")
+                elif conflict == "directory":
+                    link.mkdir()
+                elif conflict == "during-rotation":
+                    link.symlink_to("old")
+                result = self.run_zsh('''source "$1/.zsh/helpers.zsh"
+link=$2
+case $3 in
+    during-create) mkdir() { command mkdir "$@" && print -rn mine > "$link"; } ;;
+    during-rotation) mv() {
+        unfunction mv
+        command rm -- "$link" && print -rn mine > "$link" && command mv "$@"
+    } ;;
+esac
+ensure_symlink_target new "$link"
+''', link, conflict)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr)
+                if conflict == "directory":
+                    self.assertEqual(list(link.iterdir()), [])
+                else:
+                    self.assertFalse(link.is_symlink())
+                    self.assertEqual(link.read_text(), "mine")
 
     def test_atuin_gate_preserves_supported_unsupported_and_server_paths(self):
         rc = (ROOT / ".zshrc").read_text()

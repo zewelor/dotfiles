@@ -114,15 +114,18 @@ vault_http_get() (
   return "$cleanup_status"
 )
 
-# Return success when a symlink already points to the expected target.
-symlink_points_to() {
-  local link_path="${1:-}"
-  local expected_target="${2:-}"
-  local current_target=""
+# Read the target into reply[1] without spawning readlink on every shell start.
+_read_symlink_target() {
+  zmodload -F zsh/stat b:zstat &&
+    zstat -L -A reply +link -- "$1" && [[ -n $reply[1] ]]
+}
 
-  [[ -L "$link_path" ]] || return 1
-  current_target=$(readlink "$link_path" 2>/dev/null) || return 1
-  [[ "$current_target" == "$expected_target" ]]
+# Return 1 for a mismatch, 2 if the target could not be read.
+symlink_points_to() {
+  local -a reply
+  [[ -L $1 ]] || return 1
+  _read_symlink_target "$1" || return 2
+  [[ $reply[1] == "$2" ]]
 }
 
 # Recreate a symlink only when the current target does not match.
@@ -131,17 +134,40 @@ ensure_symlink_target() {
   local link_path="${2:-}"
 
   [[ -n "$target_path" && -n "$link_path" ]] || return 1
-  if symlink_points_to "$link_path" "$target_path"; then
-    return 0
+  if [[ ! -L "$link_path" ]]; then
+    mkdir -p -- "${link_path:h}" || return 1
+    ln -sT -- "$target_path" "$link_path"
+    return
   fi
 
-  mkdir -p "${link_path:h}" || return 1
-
-  if [[ -e "$link_path" || -L "$link_path" ]]; then
-    rm -f "$link_path"
+  local -a reply
+  if ! _read_symlink_target "$link_path"; then
+    print -ru2 -- "Error: cannot read symlink $link_path."
+    return 1
   fi
+  [[ $reply[1] == "$target_path" ]] && return 0
 
-  ln -s "$target_path" "$link_path"
+  # Verify what we actually moved before removing anything. A concurrent
+  # writer can replace the old link between the initial check and the move.
+  local tmp
+  tmp=$(mktemp -d -- "${link_path:h}/.${link_path:t}.XXXXXXXX") || return 1
+  {
+    mv -T -- "$link_path" "$tmp/previous" || return 1
+    if ! symlink_points_to "$tmp/previous" "$reply[1]"; then
+      print -ru2 -- "Error: $link_path changed while updating the symlink."
+      return 1
+    fi
+    ln -sT -- "$target_path" "$link_path" || return 1
+    rm -- "$tmp/previous"
+  } always {
+    if [[ -e "$tmp/previous" || -L "$tmp/previous" ]]; then
+      if ! mv -nT -- "$tmp/previous" "$link_path" || [[ -e "$tmp/previous" || -L "$tmp/previous" ]]; then
+        print -ru2 -- "Error: could not restore $link_path. Previous entry saved at $tmp/previous."
+        return 1
+      fi
+    fi
+    rmdir -- "$tmp"
+  }
 }
 
 # Resolve browser command from XDG settings or fallback list
