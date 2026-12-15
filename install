@@ -1039,7 +1039,7 @@ setup_ai() (
   mise_shim_dirs
   local -a shim_dirs=("${reply[@]:A}")
   local -a path=("$HOME_DIR/.local/bin" "${reply[@]}" "$path[@]")
-  local -a plugin_skills=(engineering/guided-review infra/renovate-maintainer planning-and-writing/in-your-own-words)
+  local -a plugin_skills=(engineering/guided-review infra/renovate-maintainer planning-and-writing/in-your-own-words media/transcribe)
   typeset -U path
   local REPLY codex_path agy_path
   local repo="https://github.com/zewelor/agents-skills"

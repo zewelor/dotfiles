@@ -441,22 +441,22 @@ setup_summarize() { return 0 }
         source = "https://github.com/zewelor/agents-skills"
         marketplace_add = f"codex plugin marketplace add {source}.git --ref main"
         expected = [marketplace_add]
-        for name in ("engineering", "infra", "planning-and-writing"):
+        for name in ("engineering", "infra", "planning-and-writing", "media"):
             expected.extend((f"codex plugin add {name}@zewelor",
                              f"agy plugin install {source}/tree/main/plugins/{name}"))
         agy_skills = {"engineering": ["guided-review"], "infra": ["renovate-maintainer"],
-                      "planning-and-writing": ["in-your-own-words"]}
+                      "planning-and-writing": ["in-your-own-words"], "media": ["transcribe"]}
 
         for marketplace, codex_ids, agy_names, expected_calls in (
             (None, [], [], expected),
-            (f"{source}.git", ["engineering@zewelor", "infra@zewelor"],
-             ["engineering", "infra", "planning-and-writing"],
+            (f"{source}.git", ["engineering@zewelor", "infra@zewelor", "media@zewelor"],
+             list(agy_skills),
              ["codex plugin add planning-and-writing@zewelor"]),
-            (None, ["engineering@zewelor", "infra@zewelor"],
-             ["engineering", "infra", "planning-and-writing"],
+            (None, ["engineering@zewelor", "infra@zewelor", "media@zewelor"],
+             list(agy_skills),
              [marketplace_add, "codex plugin add planning-and-writing@zewelor"]),
             ("ssh://git@github.com/zewelor/agents-skills.git", [f"{name}@zewelor" for name in agy_skills],
-             ["engineering", "infra", "planning-and-writing"], []),
+             list(agy_skills), []),
         ):
             with self.subTest(marketplace=marketplace, codex_ids=codex_ids, agy_names=agy_names):
                 calls.unlink(missing_ok=True)
@@ -518,6 +518,7 @@ setup_summarize() { return 0 }
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls.read_text().splitlines(), [
             "codex plugin add infra@zewelor", "codex plugin add planning-and-writing@zewelor",
+            "codex plugin add media@zewelor",
         ])
 
     def test_ai_section_uses_available_clients_and_checks_them_before_setup(self):
@@ -581,7 +582,7 @@ esac
         self.assertIn(str(shims / "codex"), result.stderr)
         self.assertEqual(calls.read_text().splitlines(), [
             f"install https://github.com/zewelor/agents-skills/tree/main/plugins/{name}"
-            for name in ("engineering", "infra", "planning-and-writing")
+            for name in ("engineering", "infra", "planning-and-writing", "media")
         ])
 
         configured.unlink()
@@ -646,7 +647,7 @@ case "$*" in
     [ -d "$codex_home" ] || exit 98
     printf '%s\\n' "$codex_home" > "$HOME/codex-profile" ;;
   "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
-    echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"}],"available":[]}' ;;
+    echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"},{"pluginId":"media@zewelor"}],"available":[]}' ;;
   *) exit 99 ;;
 esac
 ''')
