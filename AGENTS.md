@@ -127,6 +127,11 @@ autoryzacji.
 
 ## Walidacja i granice zastosowania (MUST)
 
+- Oceniaj regresje względem środowisk wspieranych przez repozytorium i
+  rzeczywistych sposobów użycia. Przypadki wymagające niestandardowej
+  konfiguracji, której nie używamy ani nie wspieramy, opisuj jako ograniczenia
+  kompatybilności, bez blokowania zmiany. Przed klasyfikacją zweryfikuj
+  założenia w konfiguracji i działającym środowisku.
 - W iteracji uruchamiaj tylko sfokusowane sprawdzenia powiązane ze zmienionymi
   plikami. Raportuj dokładną komendę, wynik, ostrzeżenia i pominięte kroki.
 - Dla zmian helperów Vault uruchom `make test`.
