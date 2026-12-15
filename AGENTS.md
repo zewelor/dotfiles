@@ -59,12 +59,14 @@ autoryzacji.
   ich instalacji jako ukrytego skutku startu shella lub edytora.
 - Profil `server` projektuj pod konkretne potrzeby serwera, zamiast kopiować
   cały desktop. Przed dodaniem funkcji oceń jej zastosowanie i koszt zależności.
-  Preferuj gotowe binarki i minimalny zestaw narzędzi; opcjonalne funkcje
-  wymagające kompilacji domyślnie pomijaj lub wyłączaj na serwerze.
-- Przed dodaniem toolchainu, pakietów deweloperskich lub kompilacji na serwerze
-  (także przez pluginy, bootstrap i aktualizacje) wyraźnie zgłoś użytkownikowi
-  ten koszt, wskaż zależności i lżejszą alternatywę oraz uzyskaj jego jawną zgodę
-  na taki zakres. Nie dodawaj ich jako ukrytej zależności wspólnej konfiguracji.
+  Preferuj gotowe binarki i minimalny zestaw narzędzi.
+- Na serwerze domyślnie pomijaj opcjonalne funkcje wymagające dodatkowego
+  toolchainu lub pakietów deweloperskich. Przed dodaniem takich zależności
+  (także przez pluginy, bootstrap i aktualizacje) wyjaśnij ich koszt, wskaż
+  lżejszą alternatywę i uzyskaj jawną zgodę użytkownika. Nie dodawaj ich jako
+  ukrytej zależności wspólnej konfiguracji.
+- Kompilacja narzędziami już dostępnymi w danym profilu, np. wbudowanym
+  w Zsh `zcompile`, nie wymaga osobnej zgody, jeśli nie dodaje zależności.
 
 ## Zakres, własność i źródła prawdy (MUST)
 
