@@ -1,4 +1,4 @@
-.PHONY: all install install-help force-install-section base mise update-fonts setup packages zinit_update doctor verify skills test completions
+.PHONY: all install install-help force-install-section base mise update-fonts setup packages zinit_update doctor verify skills test completions shell-profile
 
 BASE=$(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
@@ -161,6 +161,9 @@ doctor:
 
 verify:
 	@"$(HEALTHCHECK)" verify
+
+shell-profile:
+	@/usr/bin/python3 "$(BASE)/bin/shell-profile.py"
 
 # Refresh the private package through the installer's profile and Stow checks.
 skills: install-private

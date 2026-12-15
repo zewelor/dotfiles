@@ -163,6 +163,16 @@ autoryzacji.
 - Utrzymuj szybki i deterministyczny start shella. Nie dodawaj synchronicznych
   probe'ów sieciowych, generowania cache, `direnv` ani nowych hooków
   prompt/`chpwd`; koszt startupu potwierdzaj pomiarem.
+- Przy diagnozie startu Zsh lub pierwszego Tab oraz przed zmianą ich zachowania
+  i po niej uruchom `make shell-profile` na przygotowanej instalacji z modułami
+  `~/.zsh` z badanego checkoutu. Na tej samej maszynie, z tym samym profilem
+  i ustawieniem `REMOTE_FS`, porównaj medianę i p95 od startu do pierwszego
+  znaku i do pierwszego uzupełnienia. Podaj też liczbę udanych Tab na 20 prób.
+  Czas do Tab obejmuje tylko udane próby. Przy błędzie zgłoś diagnostykę
+  i dostępne wyniki. Szybszy start nie rekompensuje niedziałającego Tab.
+  Przy spowolnieniu powtórz pomiar. Kolumna `self` w osobnym raporcie `zprof`
+  pokazuje koszt własny funkcji przed promptem. Nie włączaj `TRAPDEBUG`
+  w zwykłych sesjach ani nie ustawiaj sztywnego progu czasu w CI.
 - Generuj statyczne completions CLI przez `bin/update-shell-completions` po
   instalacji lub aktualizacji narzędzi. Podłącz ten krok do odpowiedniej
   ścieżki instalacji i aktualizacji; po ręcznej aktualizacji uruchom go jawnie.
