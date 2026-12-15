@@ -125,7 +125,7 @@ zinit light-mode lucid for \
 #
 ##########################
 
-# Session helpers for tmux and tmuxinator.
+# Session helper for tmux.
 if has "tmux"; then
   tat() {
     emulate -L zsh
@@ -223,14 +223,6 @@ function cdls() {
 
   cd -- "$dir"
 }
-
-if has "tmuxinator"; then
-  # Older installs may still have the upstream completion for tmuxinator only.
-  zpcompdef -n _tmuxinator mux
-  mux() {
-    command tmuxinator "$@"
-  }
-fi
 
 ##########################
 

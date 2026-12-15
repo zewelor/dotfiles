@@ -125,7 +125,6 @@ Wbudowany EditorConfig Neovima odczytuje reguły repozytorium. Globalny
 `~/.editorconfig` jest linkowany z dotfiles. Nie potrzebuje osobnego pluginu.
 Markdown zachowuje zawijanie i końcowe spacje; wcięcia wynikają z `.editorconfig`.
 Fragmenty `~/.ssh/config.d/*` mają filetype `sshconfig`; `Justfile` ma `just`.
-Pliki tmuxinatora zawierające ERB mają `eruby.yaml.tmuxinator` i nie są formatowane.
 Pliki `.yaml`, `.yml` i `.tpl` pod `templates/` chartu z `Chart.yaml` otrzymują
 typ `helm`, również w podkatalogach. `Chart.yaml` i `values.yaml` mają typ `yaml`.
 
@@ -272,8 +271,7 @@ Neovim jest pomijany podczas pełnej instalacji na rzecz Vima; samodzielna sekcj
 wymaga wspieranej wersji.
 
 Mise jest właścicielem binarek; lista i wersje są w `.config/mise/config.toml`.
-Ruby nadal może być potrzebne innym narzędziom, np. tmuxinatorowi; wycofanie
-Ruby LSP go nie usuwa. Istniejące paczki Masona nie są automatycznie kasowane.
+Istniejące paczki Masona nie są automatycznie kasowane.
 
 Jawne utrzymanie instaluje brakujące pluginy i wymagane parsery desktopu.
 Oba tryby uzgadniają parsery z manifestem przypiętej rewizji pluginu; zgodne

@@ -221,7 +221,7 @@ Every `gem:*` entry in `.config/mise/config.toml` and the optional
 `config.local.toml` must declare an explicit HTTPS `source`, for example:
 
 ```toml
-"gem:tmuxinator" = { version = "latest", source = "https://rubygems.org/" }
+"gem:example" = { version = "latest", source = "https://rubygems.org/" }
 ```
 
 This avoids automatic `gem sources` discovery during version resolution.
@@ -666,31 +666,14 @@ actions on first use; add your own actions there when needed.
 
 ---
 
-### tmux and tmuxinator — session helpers
+### tmux sessions
 
-- **Repo**: [tmuxinator/tmuxinator](https://github.com/tmuxinator/tmuxinator)
-- **Purpose**: `tat` handles current-directory tmux sessions, while `mux` runs tmuxinator project sessions
-- **Installation**: Automatic via `mise` in `./install` (`gem:tmuxinator`)
+Use `tat` to attach to or create a tmux session named after the current directory.
 
 For SSH sessions with agent forwarding, tmux uses `~/.ssh/ssh_auth_sock` as
 a stable link to the current agent socket. A new login can update this link
 for existing panes. If a regular file or directory occupies that path, Zsh
 reports the conflict and leaves it in place.
-
-**Session commands**:
-
-| Command | Behavior |
-|---------|----------|
-| `tat` | Attaches to or creates a tmux session named after the current directory |
-| `mux <project>` | Runs `tmuxinator <project>` |
-
-**Project configs**:
-
-- `prv/.tmuxinator/*.yml`
-
-**Projects still using tmuxinator:**
-
-- `dottales`, `esphome` (project-exit hooks and docker lifecycle)
 
 ---
 

@@ -1,7 +1,7 @@
 # Tmuxinator → smug: punkt powrotu do migracji
 
-Stan sprawdzony: **2026-10-18**. Migrację odłożono; `mux` nadal uruchamia
-Tmuxinatora. Smug nie został zainstalowany ani zastosowany w konfiguracji.
+Notatka historyczna z **2026-10-18**. Obsługę Tmuxinatora usunięto później
+z publicznej konfiguracji bez migracji do smug.
 Nie planujemy utrzymywania własnego forka tylko na potrzeby tej migracji.
 
 ## Co ustaliliśmy
@@ -21,7 +21,7 @@ To ogranicza znaczenie jednego z odtworzonych problemów. Migracja jest możliwa
 dla tego sposobu pracy; nie stwierdziliśmy, że smug jest ogólnie nieużywalny.
 
 Zysk z zamiany okazał się umiarkowany: Ruby nadal pozostaje potrzebne do innych
-narzędzi i projektów. Na razie pozostajemy przy działającym Tmuxinatorze.
+narzędzi i projektów. Wtedy pozostaliśmy przy Tmuxinatorze.
 
 ## Zachowanie, które wymaga ponownego sprawdzenia
 
@@ -116,8 +116,6 @@ również przeszedł. Nie testowano rzeczywistego uruchamiania aplikacji projekt
 
 Robocze pliki były w `/tmp/smug-migration/`: kandydat konfiguracji, dwa osobne
 patche repozytoriów, harnessy i logi. To artefakty tymczasowe, które mogą zniknąć.
-Ta notatka przechowuje ustalenia potrzebne do ponowienia prac; aktualne pliki
-Tmuxinatora i `.zshrc` pozostają źródłem prawdy do nowej konwersji.
 
 Zmiana prywatnych konfiguracji, commit w `prv/` oraz aktualizacja gitlinka
 pozostają oddzielnymi krokami. Ta notatka nie oznacza zastosowania migracji.

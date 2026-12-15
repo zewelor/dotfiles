@@ -289,8 +289,6 @@ zicdreplay() {
             cache = home / "zinit/completions"
             cache.mkdir(parents=True)
             (cache / "_codex").write_text("compadd -- syntheticComplete\n")
-            # Older Zinit installs can still point at tmuxinator's own script.
-            (cache / "_tmuxinator").write_text("#compdef _tmuxinator tmuxinator\n")
             for remote, handler, menu, tty in [
                 ("1", "_files", True, True),
                 ("", "_git", True, True),
@@ -301,7 +299,6 @@ zicdreplay() {
 export DOTFILES_PROFILE=server PATH=/usr/bin:/bin TMUX=test REMOTE_FS=$3
 unset ZSHRC_SKIP_CUSTOMIZATIONS SSH_AUTH_SOCK ZSH_CACHE_DIR
 codex() { : }
-tmuxinator() { : }
 kubectl() {
     case "$*" in
         "cnpg version"|"krew install "*) return 0 ;;
@@ -351,12 +348,12 @@ if [[ -t 0 ]]; then
 fi
 # A plugin refresh can persist the current registrations.
 if [[ -n $REMOTE_FS ]]; then compdump; fi
-print -r -- "${_comps[git]} ${_comps[extract]} ${_comps[kubectl-cnpg]} ${_comps[mux]}"
+print -r -- "${_comps[git]} ${_comps[extract]} ${_comps[kubectl-cnpg]}"
 ''', home, remote, menu, tty=tty)
                 self.assertEqual(result.returncode, 0, (remote, menu, tty, result.stderr))
                 if remote:
                     self.assertIn("only-match", result.stdout)
-                self.assertIn(f"{handler} _extract_completion _kubectl-cnpg _tmuxinator", result.stdout, result.stderr)
+                self.assertIn(f"{handler} _extract_completion _kubectl-cnpg", result.stdout, result.stderr)
 
     def test_cache_directory_creation_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:

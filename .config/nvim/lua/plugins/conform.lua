@@ -22,8 +22,6 @@ return {
       dockerfile = { "dockerfmt" },
       yaml = { "dprint" },
       ["yaml.docker-compose"] = { "dprint" },
-      ["yaml.tmuxinator"] = { "dprint" },
-      ["eruby.yaml.tmuxinator"] = {},
       javascript = { "dprint" },
       javascriptreact = { "dprint" },
       typescript = { "dprint" },
@@ -49,8 +47,6 @@ return {
         command = "dprint",
         -- dprint discovers the project's config, or its global defaults, from the file's directory.
         cwd = function(_, ctx) return ctx.dirname end,
-        -- Conform also checks parent filetypes, including yaml in this ERB filetype.
-        condition = function(_, ctx) return vim.bo[ctx.buf].filetype ~= "eruby.yaml.tmuxinator" end,
       },
       shfmt = {
         append_args = function(_, ctx)

@@ -3,7 +3,6 @@ usage = "latest"
 just = "latest"
 ruby = "latest"
 go = "latest"
-"gem:tmuxinator" = { version = "latest", source = "https://rubygems.org/" }
 github-cli = "latest"
 kubectl = "latest"
 "npm:ctx7" = "latest"

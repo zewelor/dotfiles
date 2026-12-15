@@ -140,7 +140,7 @@ assert(#messages > 0, 'failure was not visible')
 
     def test_files_without_project_config_use_dprint_stdin_without_saving(self):
         calls = self.run_case("""
-for _, ft in ipairs({'yaml', 'yaml.docker-compose', 'yaml.tmuxinator',
+for _, ft in ipairs({'yaml', 'yaml.docker-compose',
   'javascript', 'javascriptreact', 'typescript', 'typescriptreact',
   'json', 'jsonc', 'json5', 'css', 'graphql', 'markdown'}) do
   open('nested/example.' .. ft, ft)
@@ -152,7 +152,7 @@ for _, ft in ipairs({'yaml', 'yaml.docker-compose', 'yaml.tmuxinator',
   vim.bo.modified = false
 end
 """)
-        self.assertEqual(len(calls), 13)
+        self.assertEqual(len(calls), 12)
         self.assertTrue(all(c['name'] == 'dprint' for c in calls), calls)
         self.assertTrue(all(c['args'][:2] == ['fmt', '--stdin'] for c in calls), calls)
         self.assertTrue(all(Path(c['args'][2]).parent == Path(c['cwd']) for c in calls), calls)
@@ -172,7 +172,7 @@ assert(#messages > 0, 'formatter failure was not visible')
     def test_ruby_and_erb_are_not_formatted_even_with_lsp_available(self):
         calls = self.run_case('''
 vim.lsp.buf.format = function() error('unexpected LSP formatting') end
-for _, ft in ipairs({'ruby', 'eruby.yaml.tmuxinator'}) do
+for _, ft in ipairs({'ruby', 'eruby'}) do
   open('example.' .. ft, ft)
   format()
   assert(vim.api.nvim_get_current_line() == 'value=1')
