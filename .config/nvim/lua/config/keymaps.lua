@@ -142,9 +142,12 @@ keymap("n", "<C-s>", ":w<CR>", { desc = "Save file" })
 keymap("i", "<C-s>", "<Esc>:w<CR>", { desc = "Save file" })
 
 -- Comment toggling (Neovim 0.10+ built-in 'gc')
--- Note: terminals send Ctrl+/ as <C-_>
+-- Legacy terminals send Ctrl+/ as <C-_>; Kitty keyboard protocol (CSI u) terminals send <C-/>.
+-- Reselect after Visual toggling (like <gv / >gv) for quick repeated toggles.
 keymap("n", "<C-_>", "gcc", { remap = true, silent = true, desc = "Toggle comment line" })
-keymap("x", "<C-_>", "gc",  { remap = true, silent = true, desc = "Toggle comment selection" })
+keymap("x", "<C-_>", "gcgv", { remap = true, silent = true, desc = "Toggle comment selection and reselect" })
+keymap("n", "<C-/>", "gcc", { remap = true, silent = true, desc = "Toggle comment line" })
+keymap("x", "<C-/>", "gcgv", { remap = true, silent = true, desc = "Toggle comment selection and reselect" })
 
 -- ============================================================================
 -- LSP KEYMAPS (active when LSP attaches to buffer)

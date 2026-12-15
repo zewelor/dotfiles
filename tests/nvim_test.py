@@ -176,6 +176,36 @@ local actual = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 assert(vim.deep_equal(actual, { 'a    = one', 'long = two', 'x   :one', 'wide:two' }), vim.inspect(actual))
 """ % json.dumps(str(LAZY / 'mini.align')))
 
+    def test_ctrl_slash_toggles_comments_for_legacy_and_csi_u_terminals(self):
+        self.run_lua("""
+require('config.keymaps')
+vim.bo.commentstring = '# %s'
+local function press(seq)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(seq, true, false, true), 'xt', false)
+end
+for _, key in ipairs({ '<C-_>', '<C-/>' }) do
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'alpha', 'beta', 'gamma' })
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  press(key)
+  assert(vim.api.nvim_get_mode().mode == 'n', key .. ': left normal mode (' .. vim.api.nvim_get_mode().mode .. ')')
+  assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { '# alpha', 'beta', 'gamma' }),
+    key .. ': failed to comment line')
+  press(key)
+  assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { 'alpha', 'beta', 'gamma' }),
+    key .. ': failed to uncomment line')
+  press('Vj' .. key)
+  assert(vim.api.nvim_get_mode().mode == 'V', key .. ': visual selection was not preserved (' .. vim.api.nvim_get_mode().mode .. ')')
+  assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { '# alpha', '# beta', 'gamma' }),
+    key .. ': failed to comment visual selection')
+  press(key)
+  assert(vim.api.nvim_get_mode().mode == 'V', key .. ': visual selection lost on second toggle (' .. vim.api.nvim_get_mode().mode .. ')')
+  assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { 'alpha', 'beta', 'gamma' }),
+    key .. ': failed to uncomment preserved visual selection')
+  press('<Esc>')
+  assert(vim.api.nvim_get_mode().mode == 'n', key .. ': failed to leave visual mode')
+end
+""")
+
     def test_profiles_with_and_without_mise(self):
         for profile in (None, "server", "desktop"):
             for mise in (False, True):

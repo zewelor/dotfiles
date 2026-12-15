@@ -49,7 +49,7 @@ Zobacz [zasady linkowania](../../docs/config-directory-links.md).
 | `<Space>?` | Pokaż globalne skróty w Which-key |
 | `<C-n><C-n>` | Numery linii: wyłączone → absolutne → relatywne |
 | `<` / `>` w Visual | Wcięcie i zachowanie zaznaczenia |
-| `gc`, `gcc`, `<C-_>` (Ctrl+/) | Natywne komentowanie |
+| `gc`, `gcc`, `<C-/>` / `<C-_>` (Ctrl+/) | Natywne komentowanie (`Ctrl+/` w Visual zachowuje zaznaczenie) |
 | `ga` | Wyrównanie tekstu przez mini.align |
 | `gsa`, `gsd`, `gsr` | Dodaj / usuń / zmień otoczenie przez mini.surround |
 | `gsf`, `gsh`, `gsn` | Znajdź / podświetl otoczenie / zmień zasięg |
