@@ -50,13 +50,27 @@ compdef _files git
         self.assertRegex(result.stdout, r"First character +median .*p95")
         self.assertNotIn("Through first Tab", result.stdout)
 
-    def test_intermittent_tab_counts_only_measured_runs(self):
-        result = self.profile("""count=$ZDOTDIR/count
+    def profile_with_failed_tabs(self, condition):
+        return self.profile("""count=$ZDOTDIR/count
 integer n=0
 [[ ! -f $count ]] || n=$(<$count)
 print $((n+1)) > "$count"
-if (( n % 2 )); then bindkey '^I' undefined-key; fi
-""", REMOTE_FS="1")
+if (( %s )); then bindkey '^I' undefined-key; fi
+""" % condition, REMOTE_FS="1")
+
+    def test_zprof_does_not_require_tab(self):
+        result = self.profile("if zmodload -e zsh/zprof; then bindkey '^I' undefined-key; fi\n", REMOTE_FS="1")
+        self.assertIn("20/20", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_single_success_reports_its_time(self):
+        result = self.profile_with_failed_tabs("n > 1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("(1/20 successful)", result.stdout)
+        self.assertRegex(result.stdout, r"Through first Tab +[\d.]+ ms \(one sample\)")
+
+    def test_intermittent_tab_counts_only_measured_runs(self):
+        result = self.profile_with_failed_tabs("n % 2")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("10/20", result.stdout)
         self.assertRegex(result.stdout, r"Through first Tab +median .*p95")

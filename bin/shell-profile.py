@@ -61,6 +61,8 @@ def measure(env, tab_errors, phase="sample"):
     try:
         # Local startup files can enable file completion after Make starts.
         remote = wait_for(rb"::ready:(remote|)::", "the line editor")
+        if phase == "zprof":
+            return
         completion = "git Makefile" if remote else "git status"
         os.write(fd, b"g\x18\x10")
         first = check_buffer("g", "the first character")
@@ -107,6 +109,8 @@ def main():
         print(f"Zsh startup in {ROOT} ({RUNS} warm runs, 10,000 synthetic history entries)")
         print(f"First Tab: {completion[:-1]}<Tab> -> {completion} ({len(tab)}/{RUNS} successful)")
         for label, series in (("First character", first), ("Through first Tab", tab)):
+            if len(series) == 1:
+                print(f"{label:20} {series[0]:6.1f} ms (one sample)")
             if len(series) < 2:
                 continue
             p95 = quantiles(series, n=100, method="inclusive")[94]
