@@ -19,7 +19,6 @@
   prune = true
 [diff]
   tool = vimdiff
-  noprefix = true
   colorMoved = default
   algorithm = histogram
 [merge]
