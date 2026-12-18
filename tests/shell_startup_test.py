@@ -222,14 +222,14 @@ bindkey -e
 source "$1/.zsh/vim_mode.zsh" || exit 1
 _vi_setup_cursor
 bindkey -M viins '^R'
-# Change a word, then use tmux Home and End in insert mode.
-feed_keys() { zle -U $'git status\e0wcwdiff\e[1~#\e[4~!\r'; }
+# Change a word and two text objects, then use tmux Home and End.
+feed_keys() { zle -U $'git status "old" (old)\e0wcwdiff\ewci"new\e2wci(next\e[1~#\e[4~!\r'; }
 add-zle-hook-widget line-init feed_keys || exit 1
 vared -c line
 print -r -- "edited=$line"
 ''', tty=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("edited=#git diff!", result.stdout)
+        self.assertIn('edited=#git diff "new" (next)!', result.stdout)
         self.assertIn("history-incremental-search-backward", result.stdout)
         self.assertRegex(result.stdout, r"(?s)\x1b\[5 q.*\x1b\[2 q.*\x1b\[5 q.*\x1b\[0 q")
 
@@ -377,11 +377,18 @@ load_prompt
             zinit.write_text('''autoload -Uz is-at-least compinit
 typeset -gA ZINIT
 # On first startup Zinit creates the shim directory after checking PATH.
-ZPFX="$HOME/.zinit/polaris"
+ZPFX="$HOME/.zinit/polaris-$$"
 ZSH_CACHE_DIR="$XDG_CACHE_HOME/zinit"
 fpath=("$ZSH_CACHE_DIR/completions" $fpath)
 zinit() {
-    if [[ ${argv[-1]} == zsh-users/zsh-autosuggestions ]]; then
+    # Model only the registrations needed before deferred plugins run.
+    if [[ $* == "light zdharma-continuum/zinit-annex-bin-gem-node" ]]; then
+        sbin_ready=1
+    elif [[ $sbin_ready == 1 && " $* " == *" sbineza @eza-community/eza "* ]]; then
+        mkdir -p "$ZPFX/bin" && ln -s /usr/bin/true "$ZPFX/bin/eza"
+    elif [[ ${argv[-1]} == zsh-users/zsh-completions && -z ${argv[(r)wait*]} ]]; then
+        fpath=("$HOME/plugin" $fpath)
+    elif [[ ${argv[-1]} == zsh-users/zsh-autosuggestions ]]; then
         suggest_init=${argv[-2]#atload}
     fi
 }
@@ -392,9 +399,8 @@ zicdreplay() {
     for registration in "${ZINIT_COMPDEF_REPLAY[@]}"; do compdef ${=registration}; done
 }
 ''')
-            shim = home / ".zinit/polaris/bin/eza"
-            shim.parent.mkdir(parents=True)
-            shim.symlink_to("/usr/bin/true")
+            (home / "plugin").mkdir()
+            (home / "plugin/_probe").write_text("#compdef probe\ncompadd -- pluginCandidate\n")
             (home / "only-match").touch()
             cache = home / "zinit/completions"
             cache.mkdir(parents=True)
@@ -447,6 +453,7 @@ if [[ $4 == False ]]; then
 fi
 source "$1/.zshrc" || exit 1
 [[ $(whence -p eza) == "$ZPFX/bin/eza" ]] || { print -u2 "eza shim missing from PATH"; exit 10; }
+command eza || exit 11
 # A failed generator can still have printed a partial script.
 if [[ ! -t 0 ]]; then
     cnpg_status=42 start-k8s-work
@@ -468,8 +475,9 @@ if [[ -t 0 ]]; then
         compcontext=codexgo
         expected='codexgo syntheticComplete'
     else
-        feed_keys() { zle -U $'echo only-m\t\r'; }
-        expected='echo only-match'
+        feed_keys() { zle -U $'probe plug\t\r'; }
+        compcontext=probe
+        expected='probe pluginCandidate'
     fi
     add-zle-hook-widget line-init feed_keys || exit 4
     vared -c line || exit 5
