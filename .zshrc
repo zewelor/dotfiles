@@ -1124,6 +1124,10 @@ _setup_completions() {
 
   zicompinit || return 1
   zicdreplay || return 1
+  if [[ ${_comps[just]-} == _just ]] && has jq; then
+    autoload -Uz "$HOME/.zsh/lib/_just_recipe"
+    compdef _just_recipe just
+  fi
   if (( $+functions[__zoxide_z_complete] )); then
     compdef __zoxide_z_complete z cd
   fi

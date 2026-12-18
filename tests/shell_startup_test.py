@@ -4,6 +4,7 @@ import errno
 import os
 from pathlib import Path
 import pty
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,57 @@ def osc_title(text):
 
 
 class ShellStartupTests(unittest.TestCase):
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ("just", "jq", "yq")), "just, jq and yq required")
+    def test_just_recipe_tab_reads_metadata_without_running_project_commands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            (project / "justfile").write_text("""probe := `touch executed`
+[metadata("complete", "name", "book")]
+[metadata("complete", "lang", "book-language")]
+[arg("lang", long="lang", help="Book language")]
+[arg("force", long="force", value="yes", help="Draft with available files")]
+print name force="" lang="":
+    @touch executed
+
+[metadata("complete", "stack", "tofu-stack")]
+plan stack:
+    @touch executed
+
+_complete-print-name:
+    @touch executed
+""")
+            stack = project / "tofu/oci-worker"
+            stack.mkdir(parents=True)
+            (stack.parent / "bad '$(touch executed)'").mkdir()
+            (stack.parent / "linked").symlink_to(stack)
+            book = project / "books/forest"
+            book.mkdir(parents=True)
+            (book / "book.yaml").write_text("title: {pt-PT: Floresta, en: Forest}")
+            (book.parent / "other").symlink_to(book)
+            result = self.run_zsh(r'''
+cd "$2" || exit 1
+autoload -Uz compinit add-zle-hook-widget "$1/.zsh/lib/_just_recipe"
+compinit -u -D
+compdef _just_recipe just
+compcontext=just
+feed_keys() { zle -U "$input"$'\t\r'; }
+add-zle-hook-widget line-init feed_keys
+setopt autolist listambiguous
+for input in 'just print forest --' 'just print fo' 'just print forest --f' 'just print forest --force --lang pt' 'just print forest --lang=e' 'just print oth' 'just plan oci' 'just plan bad' 'just plan lin'; do
+    buffer=''
+    vared buffer || exit 1
+    print -ru2 -- "$buffer"
+done
+''', project, tty=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr.splitlines(), [
+                "just print forest --", "just print forest", "just print forest --force",
+                "just print forest --force --lang pt-PT", "just print forest --lang=en", "just print oth",
+                "just plan oci-worker", "just plan bad", "just plan lin"])
+            self.assertIn("Book language", result.stdout)
+            self.assertIn("Draft with available files", result.stdout)
+            self.assertFalse((project / "executed").exists())
+
     def run_zsh(self, script, *args, tty=False):
         env = dict(os.environ, TERM="xterm-256color")
         for name in ("TMUX", "SSH_CONNECTION", "SSH_CLIENT"):

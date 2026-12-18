@@ -1,0 +1,71 @@
+# Keep native completion for just itself, recipe names and global options.
+if (( CURRENT < 3 )) || [[ $words[2] == -* ]]; then
+  _just "$@"
+  return
+fi
+
+setopt localoptions pipefail extendedglob
+local -x MISE_CEILING_PATHS="${PWD:A}"
+local -a specs
+# _arguments interprets actions as shell code. Only emit fixed actions and
+# simple option names and descriptions. Never execute recipes or expand project-supplied text.
+specs=("${(@f)$(command just --quiet --no-dotenv --json | command jq -r --arg recipe "$words[2]" --arg prefix "$PREFIX" '
+  .source as $source | select($source | contains("\n") | not) |
+  .recipes[.aliases[$recipe].target // $recipe] // empty |
+  [.attributes[] | objects | .metadata? | arrays | select(.[0] == "complete")] as $meta |
+  select(($meta | length) > 0 or (($prefix | startswith("-")) and any(.parameters[]; .long or .short))) |
+  $source, (
+    .parameters[] as $p |
+    if $p.long or $p.short then
+      ($p.long | strings | "--" + .), ($p.short | strings | "-" + .)
+      | select(test("^--?[a-zA-Z0-9_][a-zA-Z0-9_-]*$"))
+      | ($p.help // "") as $help
+      | (if $help == "" or ($help | test("[^[:alnum:] .,()/+_-]")) then "" else "[" + $help + "]" end) as $description
+      | if $p.flag or $p.value != null then . + $description else
+          . + (if startswith("--") then "=" else "" end) + $description +
+          (if $meta | any(. == ["complete", $p.name, "book-language"]) then ":language:->languages"
+           else ":value:_files" end)
+        end
+    elif $meta | any(. == ["complete", $p.name, "tofu-stack"]) then ":stack:->stacks"
+    elif $meta | any(. == ["complete", $p.name, "book"]) then ":book:->books"
+    else ":argument:_files" end
+  )
+')}") || { _just "$@"; return; }
+if (( $#specs < 2 )); then
+  _just "$@"
+  return
+fi
+local root=${specs[1]:h}
+shift specs
+
+local context state state_descr line
+local -A opt_args
+shift words
+(( CURRENT-- ))
+_arguments "${specs[@]}" && return 0
+local -a books
+local file
+case $state in
+  stacks)
+    [[ -d "$root/tofu" && ! -L "$root/tofu" ]] || return 1
+    local -a stacks
+    for file in "$root"/tofu/*(N/); do
+      [[ ${file:t} == [a-z0-9][a-z0-9_-]# ]] && stacks+=("${file:t}")
+    done
+    compadd -- "${stacks[@]}" ;;
+  books|languages)
+    [[ -d "$root/books" && ! -L "$root/books" ]] || return 1
+    for file in "$root"/books/*/book.yaml(N.); do
+      [[ ! -L ${file:h} && ${file:h:t} == [[:alnum:]_][[:alnum:]_-]# ]] && books+=("${file:h:t}")
+    done
+    if [[ $state == books ]]; then
+      compadd -- "${books[@]}"
+    else
+      local name=$line[1] langs
+      (( ${books[(Ie)$name]} && $+commands[yq] )) || return 1
+      langs=$(command yq --security-disable-env-ops --security-disable-file-ops -o=json '(.title // {}) | keys' "$root/books/$name/book.yaml" |
+        command jq -r '.[] | strings | select(test("^[a-zA-Z][a-zA-Z0-9-]*$"))') || return 1
+      compadd -- "${(@f)langs}"
+    fi ;;
+  *) return 1 ;;
+esac
