@@ -145,6 +145,28 @@ After a manual tool install or upgrade (including direct `mise install` or
 `mise upgrade`), run `make -C ~/dotfiles completions`, then open a new shell.
 Missing tools are skipped; missing cache is not generated during shell startup.
 
+### Just recipe arguments
+
+With cached `just` completion and `jq`, Tab reads recipe options and optional
+`complete` metadata from `just --no-dotenv --json`. This is a convention of
+[the Zsh completer](.zsh/lib/_just_recipe). For example,
+
+```just
+[metadata("complete", "name", "dirs", "themes", "info.yaml")]
+[metadata("complete", "variant", "yaml-keys", "name", "variants")]
+[arg("variant", long="variant")]
+preview name variant="":
+    @echo Preview
+```
+
+- `dirs` suggests direct subdirectories of `themes/` beside the justfile.
+  Omit `"info.yaml"` to include directories without a marker file.
+- `yaml-keys` uses the selected positional argument `name` to suggest keys
+  from the `variants` mapping in `themes/<name>/info.yaml` for `--variant`.
+  It requires a marker file and Mike Farah’s `yq`.
+
+Use single path components. Tab skips symlinks and never invokes a recipe.
+
 ## Shell startup
 
 Interactive Zsh loads the shell configuration in this order.

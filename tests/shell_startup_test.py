@@ -21,40 +21,65 @@ class ShellStartupTests(unittest.TestCase):
     @unittest.skipUnless(all(shutil.which(tool) for tool in ("just", "jq", "yq")), "just, jq and yq required")
     def test_just_recipe_tab_reads_metadata_without_running_project_commands(self):
         with tempfile.TemporaryDirectory() as temp:
-            project = Path(temp)
+            (Path(temp) / "outside/forbidden").mkdir(parents=True)
+            project = Path(temp) / "app"
+            project.mkdir()
             (project / "justfile").write_text("""probe := `touch executed`
-[metadata("complete", "name", "book")]
-[metadata("complete", "lang", "book-language")]
-[arg("lang", long="lang", help="Book language")]
+[metadata("complete", "name", "dirs", "themes", "info.yaml")]
+[metadata("complete", "lang", "yaml-keys", "name", "variants")]
+[arg("lang", long="lang", help="Theme language")]
 [arg("force", long="force", value="yes", help="Draft with available files")]
 print name force="" lang="":
     @touch executed
 
-[metadata("complete", "stack", "tofu-stack")]
-plan stack:
+[metadata("complete", "target", "dirs", "targets")]
+plan target:
+    @touch executed
+
+[metadata("complete", "target", "unknown")]
+unknown target:
+    @touch executed
+
+[metadata("complete", "target", "dirs", "../outside")]
+escape target:
+    @touch executed
+
+[metadata("complete", "typo", "dirs", "targets")]
+wrong target:
     @touch executed
 
 _complete-print-name:
     @touch executed
 """)
-            stack = project / "tofu/oci-worker"
-            stack.mkdir(parents=True)
-            (stack.parent / "bad '$(touch executed)'").mkdir()
-            (stack.parent / "linked").symlink_to(stack)
-            book = project / "books/forest"
-            book.mkdir(parents=True)
-            (book / "book.yaml").write_text("title: {pt-PT: Floresta, en: Forest}")
-            (book.parent / "other").symlink_to(book)
+            target = project / "targets/office"
+            target.mkdir(parents=True)
+            (target.parent / "bad '$(touch executed)'").mkdir()
+            (target.parent / "linked").symlink_to(target)
+            theme = project / "themes/forest"
+            theme.mkdir(parents=True)
+            (theme / "info.yaml").write_text("variants: {pt-PT: Floresta, en: Forest}")
+            second = theme.parent / "desert"
+            second.mkdir()
+            (second / "info.yaml").write_text("variants: {de: Sand}")
+            linked = theme.parent / "mirror"
+            linked.mkdir()
+            (linked / "info.yaml").symlink_to(theme / "info.yaml")
+            (theme.parent / "other").symlink_to(theme)
             result = self.run_zsh(r'''
 cd "$2" || exit 1
 autoload -Uz compinit add-zle-hook-widget "$1/.zsh/lib/_just_recipe"
 compinit -u -D
+_just() { compadd -- fallback; }
 compdef _just_recipe just
 compcontext=just
 feed_keys() { zle -U "$input"$'\t\r'; }
 add-zle-hook-widget line-init feed_keys
 setopt autolist listambiguous
-for input in 'just print forest --' 'just print fo' 'just print forest --f' 'just print forest --force --lang pt' 'just print forest --lang=e' 'just print oth' 'just plan oci' 'just plan bad' 'just plan lin'; do
+for input in \
+    'just print forest --' 'just print fo' 'just print forest --f' \
+    'just print forest --force --lang pt' 'just print forest --lang=e' 'just print desert --lang d' \
+    'just print mir' 'just print oth' 'just plan off' 'just plan bad' 'just plan lin' \
+    'just unknown fa' 'just escape f' 'just wrong fa'; do
     buffer=''
     vared buffer || exit 1
     print -ru2 -- "$buffer"
@@ -63,9 +88,11 @@ done
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stderr.splitlines(), [
                 "just print forest --", "just print forest", "just print forest --force",
-                "just print forest --force --lang pt-PT", "just print forest --lang=en", "just print oth",
-                "just plan oci-worker", "just plan bad", "just plan lin"])
-            self.assertIn("Book language", result.stdout)
+                "just print forest --force --lang pt-PT", "just print forest --lang=en",
+                "just print desert --lang de", "just print mir", "just print oth",
+                "just plan office", "just plan bad", "just plan lin",
+                "just unknown fallback", "just escape fallback", "just wrong fallback"])
+            self.assertIn("Theme language", result.stdout)
             self.assertIn("Draft with available files", result.stdout)
             self.assertFalse((project / "executed").exists())
 

@@ -12,10 +12,23 @@ local -a specs
 specs=("${(@f)$(command just --quiet --no-dotenv --json | command jq -r --arg recipe "$words[2]" --arg prefix "$PREFIX" '
   .source as $source | select($source | contains("\n") | not) |
   .recipes[.aliases[$recipe].target // $recipe] // empty |
-  [.attributes[] | objects | .metadata? | arrays | select(.[0] == "complete")] as $meta |
-  select(($meta | length) > 0 or (($prefix | startswith("-")) and any(.parameters[]; .long or .short))) |
-  $source, (
+  # dirs: a direct child directory and optional marker filename.
+  # yaml-keys: a positional dirs parameter and a top-level mapping key.
+  [.parameters[] | select(.long == null and .short == null) | .name] as $pos |
+  [.parameters[] | select((.flag | not) and .value == null) | .name] as $values |
+  [.attributes[] | objects | .metadata? | arrays | select(.[0] == "complete")
+    | select(.[1] as $name | $values | index($name) != null)
+    | select(all(.[3:][]; test("\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))] as $meta |
+  [$meta[] | select(.[2] == "dirs" and (length == 4 or length == 5))] as $dirs |
+  [$dirs[], ($meta[] | select(.[2] == "yaml-keys" and length == 5) as $hint |
+    $dirs[] | select(.[1] == $hint[3] and length == 5) |
+    ($pos | index($hint[3])) as $i | select($i != null) |
+    [$hint[0], $hint[1], $hint[2], .[3], .[4], ($i + 1), $hint[4]])] as $sources |
+  select(($sources | length) > 0 or (($prefix | startswith("-")) and any(.parameters[]; .long or .short))) |
+  $source, ($sources | length), ($sources[] | .[3:] | @tsv), (
     .parameters[] as $p |
+    ($sources | map(.[1]) | index($p.name)) as $id |
+    (if $id == null then ":value:_files" else ":value:->source\($id + 1)" end) as $action |
     if $p.long or $p.short then
       ($p.long | strings | "--" + .), ($p.short | strings | "-" + .)
       | select(test("^--?[a-zA-Z0-9_][a-zA-Z0-9_-]*$"))
@@ -23,12 +36,9 @@ specs=("${(@f)$(command just --quiet --no-dotenv --json | command jq -r --arg re
       | (if $help == "" or ($help | test("[^[:alnum:] .,()/+_-]")) then "" else "[" + $help + "]" end) as $description
       | if $p.flag or $p.value != null then . + $description else
           . + (if startswith("--") then "=" else "" end) + $description +
-          (if $meta | any(. == ["complete", $p.name, "book-language"]) then ":language:->languages"
-           else ":value:_files" end)
+          $action
         end
-    elif $meta | any(. == ["complete", $p.name, "tofu-stack"]) then ":stack:->stacks"
-    elif $meta | any(. == ["complete", $p.name, "book"]) then ":book:->books"
-    else ":argument:_files" end
+    else $action end
   )
 ')}") || { _just "$@"; return; }
 if (( $#specs < 2 )); then
@@ -36,36 +46,32 @@ if (( $#specs < 2 )); then
   return
 fi
 local root=${specs[1]:h}
-shift specs
+local -a sources
+local count=$specs[2]
+shift 2 specs
+sources=("${specs[@]:0:$count}")
+shift $count specs
 
 local context state state_descr line
 local -A opt_args
 shift words
 (( CURRENT-- ))
 _arguments "${specs[@]}" && return 0
-local -a books
-local file
-case $state in
-  stacks)
-    [[ -d "$root/tofu" && ! -L "$root/tofu" ]] || return 1
-    local -a stacks
-    for file in "$root"/tofu/*(N/); do
-      [[ ${file:t} == [a-z0-9][a-z0-9_-]# ]] && stacks+=("${file:t}")
-    done
-    compadd -- "${stacks[@]}" ;;
-  books|languages)
-    [[ -d "$root/books" && ! -L "$root/books" ]] || return 1
-    for file in "$root"/books/*/book.yaml(N.); do
-      [[ ! -L ${file:h} && ${file:h:t} == [[:alnum:]_][[:alnum:]_-]# ]] && books+=("${file:h:t}")
-    done
-    if [[ $state == books ]]; then
-      compadd -- "${books[@]}"
-    else
-      local name=$line[1] langs
-      (( ${books[(Ie)$name]} && $+commands[yq] )) || return 1
-      langs=$(command yq --security-disable-env-ops --security-disable-file-ops -o=json '(.title // {}) | keys' "$root/books/$name/book.yaml" |
-        command jq -r '.[] | strings | select(test("^[a-zA-Z][a-zA-Z0-9-]*$"))') || return 1
-      compadd -- "${(@f)langs}"
-    fi ;;
-  *) return 1 ;;
-esac
+[[ $state == source<-> ]] || return 1
+local -a fields candidates
+fields=("${(@ps:\t:)sources[${state#source}]}")
+local base="$root/$fields[1]" marker=$fields[2] dir
+[[ -d $base && ! -L $base ]] || return 1
+for dir in "$base"/*(N/); do
+  [[ ${dir:t} == [[:alnum:]_][[:alnum:]_-]# ]] || continue
+  [[ -z $marker || ( -f "$dir/$marker" && ! -L "$dir/$marker" ) ]] || continue
+  candidates+=("${dir:t}")
+done
+if (( $#fields == 4 )); then
+  local selected=$line[$fields[3]] keys
+  (( ${candidates[(Ie)$selected]} && $+commands[yq] )) || return 1
+  keys=$(command yq --security-disable-env-ops --security-disable-file-ops -o=json '.' "$base/$selected/$marker" |
+    command jq -r --arg field "$fields[4]" '.[$field] | objects | keys[] | select(test("\\A[A-Za-z0-9_][A-Za-z0-9_-]*\\z"))') || return 1
+  candidates=("${(@f)keys}")
+fi
+compadd -- "${candidates[@]}"
