@@ -218,7 +218,8 @@ zinit wait"1" lucid for \
     typeset -gA FAST_BLIST_PATTERNS; FAST_BLIST_PATTERNS[/mnt/*]=1
   " \
     zdharma-continuum/fast-syntax-highlighting \
-  light-mode atinit"ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=80" atload"_zsh_autosuggest_start" \
+  light-mode atinit"ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=80" \
+  atload'ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(expand-or-complete); _zsh_autosuggest_start' \
     zsh-users/zsh-autosuggestions
 
 #
@@ -1144,7 +1145,10 @@ _lazy_completion() {
     bindkey -M menuselect '^[ ' send-break '^[' send-break
   fi
   _setup_completions || return 1
-  # compinit has installed the standard widgets for subsequent requests.
+  # compinit replaces the widgets already wrapped by deferred autosuggestions.
+  if (( $+functions[_zsh_autosuggest_start] )); then
+    _zsh_autosuggest_start
+  fi
   _main_complete "$@"
 }
 if is_interactive; then

@@ -353,7 +353,11 @@ typeset -gA ZINIT
 ZPFX="$HOME/.zinit/polaris"
 ZSH_CACHE_DIR="$XDG_CACHE_HOME/zinit"
 fpath=("$ZSH_CACHE_DIR/completions" $fpath)
-zinit() { : }
+zinit() {
+    if [[ ${argv[-1]} == zsh-users/zsh-autosuggestions ]]; then
+        suggest_init=${argv[-2]#atload}
+    fi
+}
 zpcompdef() { ZINIT_COMPDEF_REPLAY+=("$*") }
 zicompinit() { compinit -i -d "${ZINIT[ZCOMPDUMP_PATH]:-$ZDOTDIR/.zcompdump}" }
 zicdreplay() {
@@ -368,6 +372,27 @@ zicdreplay() {
             cache = home / "zinit/completions"
             cache.mkdir(parents=True)
             (cache / "_codex").write_text("compadd -- syntheticComplete\n")
+            plugin = Path.home() / ".zinit/plugins/zsh-users---zsh-autosuggestions/zsh-autosuggestions.zsh"
+            with self.subTest("Tab after deferred autosuggestions load"):
+                if not plugin.is_file():
+                    self.skipTest("zsh-autosuggestions is not installed")
+                result = self.run_zsh(r'''export HOME=$2 ZDOTDIR=$2 XDG_STATE_HOME=$2 XDG_CACHE_HOME=$2
+export DOTFILES_PROFILE=server PATH=/usr/bin:/bin TMUX=test
+unset ZSHRC_SKIP_CUSTOMIZATIONS SSH_AUTH_SOCK ZSH_CACHE_DIR
+source "$1/.zshrc" || exit 1
+cd "$HOME" || exit 2
+source "$3" || exit 3
+eval "$suggest_init" || exit 4
+feed_keys() { BUFFER='echo only-m'; CURSOR=$#BUFFER; POSTDISPLAY=atch; zle -U $'\t\x18'; }
+# Autosuggestions skips widgets starting with _, so the probe sees the original POSTDISPLAY.
+_check_line() { print -ru2 -- "$BUFFER|$POSTDISPLAY"; zle .accept-line; }
+zle -N _check_line
+bindkey '^X' _check_line
+add-zle-hook-widget line-init feed_keys
+vared -c line && vared -c line
+''', home, plugin, tty=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr.splitlines(), ["echo only-match |"] * 2)
             for remote, handler, menu, tty in [
                 ("1", "_files", True, True),
                 ("", "_git", True, True),
