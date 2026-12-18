@@ -52,7 +52,7 @@ read the saved profile from `~/.zshrc.d/profile.zsh`; set it first with
 `./install --section profile`. Desktop-only sections refuse the server profile.
 Stow sections retain their dry-run and apply confirmation. Run `make install-ai`
 after the `private` section. The AI setup installs the missing
-`engineering`, `infra`, `planning-and-writing`, and `media` plugins from
+`engineering`, `infra`, `planning-and-writing`, `media`, and `memory` plugins from
 `zewelor/agents-skills` for each available Codex or Antigravity CLI and keeps
 existing plugin versions and enabled states. Plugin setup requires `jq`.
 Reading an existing Codex `config.toml` requires system Python 3.11 or newer.

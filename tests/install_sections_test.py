@@ -441,18 +441,22 @@ setup_summarize() { return 0 }
         source = "https://github.com/zewelor/agents-skills"
         marketplace_add = f"codex plugin marketplace add {source}.git --ref main"
         expected = [marketplace_add]
-        for name in ("engineering", "infra", "planning-and-writing", "media"):
+        for name in ("engineering", "infra", "planning-and-writing", "media", "memory"):
             expected.extend((f"codex plugin add {name}@zewelor",
                              f"agy plugin install {source}/tree/main/plugins/{name}"))
         agy_skills = {"engineering": ["guided-review"], "infra": ["renovate-maintainer"],
-                      "planning-and-writing": ["in-your-own-words"], "media": ["transcribe"]}
+                      "planning-and-writing": ["in-your-own-words"], "media": ["transcribe"],
+                      "memory": ["recall"]}
 
+        previous = [name for name in agy_skills if name != "memory"]
         for marketplace, codex_ids, agy_names, expected_calls in (
+            (f"{source}.git", [f"{name}@zewelor" for name in previous], previous,
+             ["codex plugin add memory@zewelor", f"agy plugin install {source}/tree/main/plugins/memory"]),
             (None, [], [], expected),
-            (f"{source}.git", ["engineering@zewelor", "infra@zewelor", "media@zewelor"],
+            (f"{source}.git", ["engineering@zewelor", "infra@zewelor", "media@zewelor", "memory@zewelor"],
              list(agy_skills),
              ["codex plugin add planning-and-writing@zewelor"]),
-            (None, ["engineering@zewelor", "infra@zewelor", "media@zewelor"],
+            (None, ["engineering@zewelor", "infra@zewelor", "media@zewelor", "memory@zewelor"],
              list(agy_skills),
              [marketplace_add, "codex plugin add planning-and-writing@zewelor"]),
             ("ssh://git@github.com/zewelor/agents-skills.git", [f"{name}@zewelor" for name in agy_skills],
@@ -490,10 +494,13 @@ setup_summarize() { return 0 }
         codex_marketplaces.write_text(json.dumps({"marketplaces": [
             {"name": "zewelor", "marketplaceSource": {"source": f"{source}.git"}}
         ]}))
-        codex_plugins.write_text('{"installed": [], "available": [{"pluginId": "engineering@zewelor"}]}')
+        codex_plugins.write_text(json.dumps({"installed": [
+            {"pluginId": f"{name}@zewelor"} for name in previous
+        ], "available": []}))
         result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
                                 env=env, cwd=repo, text=True, capture_output=True, timeout=10)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("missing memory", result.stderr)
         self.assertIn("codex plugin marketplace upgrade zewelor", result.stderr)
         self.assertFalse(calls.exists())
         self.assertFalse(configured.exists())
@@ -518,7 +525,7 @@ setup_summarize() { return 0 }
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls.read_text().splitlines(), [
             "codex plugin add infra@zewelor", "codex plugin add planning-and-writing@zewelor",
-            "codex plugin add media@zewelor",
+            "codex plugin add media@zewelor", "codex plugin add memory@zewelor",
         ])
 
     def test_ai_section_uses_available_clients_and_checks_them_before_setup(self):
@@ -582,7 +589,7 @@ esac
         self.assertIn(str(shims / "codex"), result.stderr)
         self.assertEqual(calls.read_text().splitlines(), [
             f"install https://github.com/zewelor/agents-skills/tree/main/plugins/{name}"
-            for name in ("engineering", "infra", "planning-and-writing", "media")
+            for name in ("engineering", "infra", "planning-and-writing", "media", "memory")
         ])
 
         configured.unlink()
@@ -647,7 +654,7 @@ case "$*" in
     [ -d "$codex_home" ] || exit 98
     printf '%s\\n' "$codex_home" > "$HOME/codex-profile" ;;
   "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
-    echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"},{"pluginId":"media@zewelor"}],"available":[]}' ;;
+    echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"},{"pluginId":"media@zewelor"},{"pluginId":"memory@zewelor"}],"available":[]}' ;;
   *) exit 99 ;;
 esac
 ''')
