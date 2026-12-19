@@ -213,7 +213,7 @@ gsumpo() {
 }
 
 gsumpoa() {
-  git add . && gsumpo "$@"
+  git add . && gsumpo -y "$@"
 }
 
 gsumpoagh() {
