@@ -692,6 +692,11 @@ if has "git"; then
   alias gripfp="gcmm 'awd' -a && grbi --autosquash && gpf";
   alias glp="git log -p"
 
+  # Git push and go home.
+  function gpogh() {
+    git push "$@" && exit
+  }
+
   # Native git-based replacement for external git-fixup tool.
   # Usage:
   #   git-fixup                # fixup against HEAD
