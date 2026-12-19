@@ -509,7 +509,7 @@ source "$1/.zsh/_after_local/ai-clients.zsh"
         codex = {"cdxc", "cdxrl", "codexrl", "codexgo", "cdxtmp"}
         opencode = {"oc", "occ", "ocp", "octmp"}
         agy = {"agyp", "agyc", "agyi"}
-        commits = {"gsum", "gsumpo", "gsumpoa"}
+        commits = {"gsum", "gsumpo", "gsumpoa", "gsumpoagh"}
         for profile, tools, expected in (
             ("server", (), set()),
             ("server", ("codex",), codex),

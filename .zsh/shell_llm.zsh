@@ -215,3 +215,7 @@ gsumpo() {
 gsumpoa() {
   git add . && gsumpo "$@"
 }
+
+gsumpoagh() {
+  gsumpoa "$@" && exit
+}
