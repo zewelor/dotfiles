@@ -20,6 +20,12 @@
 
 ## Linear issues
 
+- Default to team `MCA` when creating issues unless the user or project
+  instructions specify another team.
+- Only for new Linear Ideas captured through `$brain-dump`, follow the skill
+  instead of the usual routing and classification rules. Skip related-issue
+  and label lookups. Accept an unambiguous creation response without a
+  separate readback. Verify uncertain outcomes without repeating the write.
 - Re-read the identified issue at the end of the agreed scope. Verify all
   acceptance criteria, including required delivery and runtime checks. Keep
   the issue open with an accurate status and the missing evidence or decision
