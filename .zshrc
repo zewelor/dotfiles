@@ -689,7 +689,6 @@ if has "git"; then
   alias grh='git reset HEAD'
   alias grhh='git reset HEAD --hard'
   alias git-undo-commit='git reset --soft HEAD~;'
-  alias gripfp="gcmm 'awd' -a && grbi --autosquash && gpf";
   alias glp="git log -p"
 
   # Git push and go home.
