@@ -132,6 +132,8 @@ class UpdateAllTests(unittest.TestCase):
         config_link=None,
         system_config=None,
         quiet_exits=None,
+        gearlever=False,
+        flatpak_failure="",
     ):
         self.make_update_all_fixture(mise_installed, target_profile, nvim_installed)
         if config_exists:
@@ -168,9 +170,21 @@ user_tool_env_path="$target_home/.local/share/mise/shims:$target_home/.local/bin
 ZINIT_SCRIPT_REL=.zinit/bin/zinit.zsh
 is_desktop() { [[ "$DOTFILES_PROFILE" == desktop ]]; }
 getent() { printf "fixture:x:1000:1000::%s:/bin/zsh\\n" "$TEST_TARGET_HOME"; }
-has() { return 1; }
+has() { [[ "$1" == flatpak && -n "$TEST_GEARLEVER" ]]; }
 update() { return 0; }
 sudo() {
+  if [[ "$*" == "-H -u fixture flatpak "* ]]; then
+    echo "$*" >&2
+    [[ "$5" == "$TEST_FLATPAK_FAILURE" ]] && return 42
+    case "$*" in
+      *"flatpak update -y"|*"flatpak uninstall --unused -y") return 0 ;;
+      *"flatpak list --runtime --all --columns=ref,options")
+        print -r -- $'org.old/x86_64/48\\tsystem,eol=Support ended'
+        print -r -- $'org.current/x86_64/50\\tsystem' ;;
+      *) return 90 ;;
+    esac
+    return 0
+  fi
   [[ "$1" == -H && "$2" == -u && "$3" == fixture ]] || return 90
   shift 3
   if [[ "${TEST_NVIM_INSTALLED:-true}" == false && "$*" == *"command -v nvim >/dev/null 2>&1"* ]]; then
@@ -185,6 +199,8 @@ sudo() {
             env=dict(
                 env,
                 TEST_TARGET_HOME=str(self.home),
+                TEST_FLATPAK_FAILURE=flatpak_failure,
+                TEST_GEARLEVER="1" if gearlever else "",
                 TEST_MISE_LOG=str(self.mise_log),
                 TEST_MISE_POLICY_LOG=str(self.mise_policy_log),
                 TEST_MISE_SYSTEM_CONFIG_LOG=str(self.mise_system_config_log),
@@ -204,6 +220,25 @@ sudo() {
             ),
             text=True, capture_output=True,
         )
+
+    def test_flatpak_cleanup_and_eol_warning(self):
+        result = self.run_update_all("desktop", "server", False, gearlever=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("flatpak uninstall --unused -y", result.stderr)
+        self.assertIn("org.old/x86_64/48", result.stderr)
+        self.assertNotIn("org.current", result.stderr)
+
+    def test_flatpak_failed_update_skips_cleanup(self):
+        result = self.run_update_all("desktop", "server", False, gearlever=True, flatpak_failure="update")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("flatpak uninstall", result.stderr)
+
+    def test_flatpak_maintenance_failures(self):
+        for command, stage in (("uninstall", "flatpak-cleanup"), ("list", "flatpak-list")):
+            with self.subTest(command=command):
+                result = self.run_update_all("desktop", "server", False, gearlever=True, flatpak_failure=command)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(stage, result.stderr)
 
     def assert_quiet_stage_failure(self, stage, exit_code):
         result = self.run_update_all(

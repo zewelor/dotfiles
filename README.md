@@ -121,6 +121,10 @@ When upgrading from the old public locations, inspect and remove the old managed
 file links before running the private section. Stow stops on those stale links;
 it does not replace them automatically.
 
+After a successful Flatpak update, `update-all` removes unused dependencies
+and warns about remaining unsupported runtimes. Cleanup and listing errors
+appear in the final failure summary.
+
 On desktop, Flatpak directories under `~/.var/app` that match the private
 configuration must be real directories. The installer creates missing ones and
 rejects links so application runtime files stay outside the checkout; managed

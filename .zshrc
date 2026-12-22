@@ -515,7 +515,21 @@ fi"
     echo
     echo "[flatpak] Updating flatpak apps"
     if sudo -H -u "${target_user}" flatpak update -y; then
-      echo "[flatpak] Update complete"
+      echo "[flatpak] Removing unused dependencies"
+      if ! sudo -H -u "${target_user}" flatpak uninstall --unused -y; then
+        failures+=(flatpak-cleanup)
+      fi
+
+      local runtimes runtime
+      if runtimes=$(sudo -H -u "${target_user}" flatpak list --runtime --all --columns=ref,options); then
+        for runtime in "${(@f)runtimes}"; do
+          if [[ "$runtime" == *,eol=* ]]; then
+            echo "[flatpak] Unsupported runtime: $runtime" >&2
+          fi
+        done
+      else
+        failures+=(flatpak-list)
+      fi
     else
       echo "[flatpak] Update failed"
       failures+=(flatpak)
