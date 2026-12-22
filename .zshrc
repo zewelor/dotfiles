@@ -431,9 +431,10 @@ function update-all () {
   local user_tool_env_path="${target_home}/.local/share/mise/shims:${target_home}/.local/bin:${target_home}/.zinit/polaris/bin:/usr/local/bin:/usr/bin:/bin"
   local target_mise_config_dir="${target_home}/.config/mise"
   local -a target_mise_policy=()
+  local -a as_target=(sudo -H -u "$target_user")
   run_for_target_user () {
     # sudo -H sets HOME but keeps the caller's working directory, possibly /root.
-    sudo -H -u "${target_user}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" MISE_CONFIG_DIR="${target_mise_config_dir}" "${target_mise_policy[@]}" sh -c "cd \"\$HOME\" || exit; ${1}"
+    "${as_target[@]}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" MISE_CONFIG_DIR="${target_mise_config_dir}" "${target_mise_policy[@]}" sh -c "cd \"\$HOME\" || exit; ${1}"
   }
 
   run_quietly_on_success () {
@@ -518,14 +519,14 @@ fi"
   if has "flatpak"; then
     echo
     echo "[flatpak] Updating flatpak apps"
-    if sudo -H -u "${target_user}" flatpak update -y; then
+    if "${as_target[@]}" flatpak update -y; then
       echo "[flatpak] Removing unused dependencies"
-      if ! sudo -H -u "${target_user}" flatpak uninstall --unused -y; then
+      if ! "${as_target[@]}" flatpak uninstall --unused -y; then
         failures+=(flatpak-cleanup)
       fi
 
       local runtimes runtime
-      if runtimes=$(sudo -H -u "${target_user}" flatpak list --runtime --all --columns=ref,options); then
+      if runtimes=$("${as_target[@]}" flatpak list --runtime --all --columns=ref,options); then
         for runtime in "${(@f)runtimes}"; do
           if [[ "$runtime" == *,eol=* ]]; then
             echo "[flatpak] Unsupported runtime: $runtime" >&2
@@ -565,7 +566,7 @@ fi"
     local zinit_command="source \"${zinit_script}\"; zinit update -q --all"
     echo
     echo "[zinit] Updating plugins"
-    run_quietly_on_success sudo -H -u "${target_user}" zsh -lc "${zinit_command}"
+    run_quietly_on_success "${as_target[@]}" zsh -lc "${zinit_command}"
     local _ec=$?
     if (( _ec == 0 )); then
       echo "[zinit] Update complete"
@@ -581,7 +582,7 @@ fi"
   if has "pipx"; then
     echo
     echo "[pipx] Upgrading pipx packages"
-    if sudo -H -u "${target_user}" pipx upgrade-all --include-injected; then
+    if "${as_target[@]}" pipx upgrade-all --include-injected; then
       echo "[pipx] Upgrade complete"
     else
       echo "[pipx] Upgrade failed"
@@ -643,7 +644,7 @@ fi"
   if [[ "$target_home" == "$HOME" ]]; then
     completion_cache_env=("ZSH_CACHE_DIR=${ZSH_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zinit}")
   fi
-  if ! sudo -H -u "${target_user}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" \
+  if ! "${as_target[@]}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" \
     MISE_CONFIG_DIR="${target_mise_config_dir}" "${target_mise_policy[@]}" "${completion_cache_env[@]}" \
     "${resolved_target_zshrc:h}/bin/update-shell-completions"; then
     failures+=(completions)

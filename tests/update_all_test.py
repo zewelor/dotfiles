@@ -24,7 +24,7 @@ class UpdateAllTests(unittest.TestCase):
         self.caller.mkdir()
         # Load only the production runner; never source shell startup or run updates.
         self.runner = re.search(
-            r"^  run_for_target_user \(\) \{\n.*?^  \}",
+            r"^  local -a as_target=.*?\n  run_for_target_user \(\) \{\n.*?^  \}",
             (ROOT / ".zshrc").read_text(), re.MULTILINE | re.DOTALL,
         ).group()
         self.update_all = re.search(
