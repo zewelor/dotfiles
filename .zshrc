@@ -385,6 +385,10 @@ if is_interactive; then
   }
 fi
 
+if is_desktop; then
+  alias gearlever='flatpak run it.mijorus.gearlever'
+fi
+
 # Apt
 # Use sudo without aliases
 alias instaluj="\sudo apt install -y"
@@ -533,6 +537,14 @@ fi"
     else
       echo "[flatpak] Update failed"
       failures+=(flatpak)
+    fi
+
+    if [[ "${target_profile}" == desktop ]]; then
+      echo "[gearlever] Updating AppImages"
+      # flatpak run requires a login shell when invoked through sudo.
+      if ! sudo -iu "${target_user}" flatpak run it.mijorus.gearlever --update --all --yes; then
+        failures+=(gearlever)
+      fi
     fi
   fi
 

@@ -185,6 +185,10 @@ sudo() {
     esac
     return 0
   fi
+  if [[ "$*" == "-iu fixture flatpak run it.mijorus.gearlever --update --all --yes" ]]; then
+    echo "Gear Lever ran"
+    return 42
+  fi
   [[ "$1" == -H && "$2" == -u && "$3" == fixture ]] || return 90
   shift 3
   if [[ "${TEST_NVIM_INSTALLED:-true}" == false && "$*" == *"command -v nvim >/dev/null 2>&1"* ]]; then
@@ -239,6 +243,15 @@ sudo() {
                 result = self.run_update_all("desktop", "server", False, gearlever=True, flatpak_failure=command)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(stage, result.stderr)
+
+    def test_gearlever_uses_target_profile_and_reports_failure(self):
+        result = self.run_update_all("server", "desktop", True, config_exists=True, gearlever=True)
+        self.assertIn("Gear Lever ran", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gearlever", result.stderr)
+        result = self.run_update_all("desktop", "server", False, gearlever=True)
+        self.assertNotIn("Gear Lever ran", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def assert_quiet_stage_failure(self, stage, exit_code):
         result = self.run_update_all(

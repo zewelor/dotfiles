@@ -76,6 +76,60 @@ class InstallSectionsTest(unittest.TestCase):
                 self.assertTrue(result.stderr)
                 self.assertEqual(list(self.home.iterdir()), [])
 
+    def run_desktop_assets(self, flatpak_state):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+configure_stow_apply() { return 0 }
+has() { [[ "$1" == flatpak && "$TEST_FLATPAK" != missing ]] }
+flatpak() {
+  case "$*" in
+    "list --app --columns=application")
+      if [[ "$TEST_FLATPAK" == broken ]]; then
+        print -u2 "Cannot read installed apps"
+        return 42
+      fi
+      print -r -- it.mijorus.gearlever.extra
+      if [[ "$TEST_FLATPAK" == installed ]]; then print -r -- it.mijorus.gearlever; fi ;;
+    "override --user --show"*) return 0 ;;
+    *) return 90 ;;
+  esac
+}
+sudo() {
+  print -r -- "$*" >> "$HOME/commands"
+  if [[ "$*" == "apt-get install -y flatpak" ]]; then TEST_FLATPAK=ready; fi
+  if [[ "$1 $2" == "flatpak install" && "$TEST_FLATPAK" == install-error ]]; then return 43; fi
+}
+''')
+        (repo / "prv/.var/app/org.fixture.App").mkdir(parents=True)
+        return subprocess.run(["zsh", str(repo / "install"), "--section", "desktop-assets"],
+                              env={**self.env, "TEST_FLATPAK": flatpak_state}, cwd=self.home,
+                              text=True, capture_output=True, timeout=10)
+
+    def test_desktop_assets_reports_permissions_on_first_flatpak_install(self):
+        result = self.run_desktop_assets("missing")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = (self.home / "commands").read_text().splitlines()
+        self.assertEqual(commands[0], "apt-get install -y flatpak")
+        self.assertIn("flathub it.mijorus.gearlever", commands[-1])
+        self.assertIn("flatpak override --user --filesystem=", result.stdout)
+        self.assertIn("org.fixture.App", result.stdout)
+
+    def test_desktop_assets_reuses_gearlever(self):
+        result = self.run_desktop_assets("installed")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.home / "commands").exists())
+
+    def test_desktop_assets_stops_on_flatpak_lookup_error(self):
+        result = self.run_desktop_assets("broken")
+        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+        self.assertIn("Cannot read installed apps", result.stderr)
+        self.assertFalse((self.home / "commands").exists())
+
+    def test_desktop_assets_reports_gearlever_install_failure(self):
+        result = self.run_desktop_assets("install-error")
+        self.assertEqual(result.returncode, 43, result.stdout + result.stderr)
+        self.assertIn("flathub it.mijorus.gearlever", (self.home / "commands").read_text())
+
     def test_desktop_sections_refuse_server_before_changes(self):
         self.profile("server")
         self.env["DOTFILES_PROFILE"] = "desktop"
@@ -108,7 +162,7 @@ migrate_retired_managed_links() { return 0 }
 stow_base_dotfiles() { return 0 }
 add_secret_envs_from_vault() { touch "$HOME_DIR/secret-envs-ran" }
 setup_storagebox_media_mount() { touch "$HOME_DIR/storagebox-ran" }
-print_flatpak_manual_instructions() { return 42 }
+setup_flatpak() { return 42 }
 ''')
         for args in (("--section", "vault"), ()):
             with self.subTest(args=args):
@@ -310,7 +364,7 @@ stow_base_dotfiles() { print base >> "$HOME_DIR/order" }
 add_secret_envs_from_vault() { return 0 }
 setup_rclone() { return 0 }
 setup_storagebox_media_mount() { return 0 }
-print_flatpak_manual_instructions() { return 0 }
+setup_flatpak() { print flatpak >> "$HOME_DIR/order" }
 install_with_stow() { return 0 }
 setup_herdr() { return 0 }
 setup_desktop_assets() { return 0 }
@@ -366,7 +420,7 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     later = (["codex", "opencode", "agy", "summarize"] if profile == "desktop" else []) + ["completions"]
                     modern = version == "0.11.3"
-                    expected = ["base"] + (["mise"] if profile == "desktop" else [])
+                    expected = ["base"] + (["flatpak", "mise"] if profile == "desktop" else [])
                     expected += (["check"] + (["tools"] if profile == "desktop" else []) + ["install"] if modern else []) + later
                     expected += ([] if modern else ["vim"]) + (["terminal", "kde", "units"] if profile == "desktop" else [])
                     self.assertEqual(stages, expected)
@@ -980,7 +1034,7 @@ stow_base_dotfiles() { return 0 }
 add_secret_envs_from_vault() { return 0 }
 setup_rclone() { return 0 }
 setup_storagebox_media_mount() { return 0 }
-print_flatpak_manual_instructions() { return 0 }
+setup_flatpak() { return 0 }
 install_with_stow() { stow -n -v "$@" }
 setup_herdr() { return 0 }
 setup_desktop_assets() { return 0 }

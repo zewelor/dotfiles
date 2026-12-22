@@ -1282,14 +1282,26 @@ save_profile() {
   printf 'export DOTFILES_PROFILE="%s"\n' "$DOTFILES_PROFILE" > "$profile_file"
 }
 
+setup_flatpak() {
+  print_banner "Setting up Gear Lever for AppImages"
+  if ! has flatpak; then
+    sudo apt-get install -y flatpak
+  fi
+
+  local app_id=it.mijorus.gearlever
+  local -a apps
+  apps=("${(@f)$(flatpak list --app --columns=application)}") || return $?
+  if (( ! ${apps[(Ie)$app_id]} )); then
+    sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    sudo flatpak install --system --noninteractive -y flathub "$app_id"
+  fi
+  print_flatpak_manual_instructions
+}
+
 # Display manual Flatpak actions discovered from the private configuration.
 print_flatpak_manual_instructions() {
   local -a app_dirs=("$BASE_DIR/prv/.var/app"/*(/N))
   (( ${#app_dirs[@]} == 0 )) && return 0
-
-  if ! has "flatpak"; then
-    return 0
-  fi
 
   print_banner "Checking Flatpak permissions and existing links..."
   local global_overrides
@@ -1445,7 +1457,7 @@ INSTALL_SECTIONS=(
   'base|both|Prepare directories and stow the base configuration'
   'private|desktop|Set up the private submodule, overrides, and Herdr'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
-  'desktop-assets|desktop|Show Flatpak instructions and stow scripts and fonts'
+  'desktop-assets|desktop|Install Gear Lever via Flatpak, show Flatpak instructions and stow scripts and fonts'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'
   'ai|desktop|Configure AI clients and install missing Codex and Antigravity plugins'
@@ -1566,7 +1578,7 @@ run_selected_section() {
       ;;
     desktop-assets)
       configure_stow_apply
-      print_flatpak_manual_instructions
+      setup_flatpak
       setup_desktop_assets
       ;;
     tools)
@@ -1642,7 +1654,7 @@ run_installation() {
 
   # Private overrides and fonts after all Y/N prompts (font cache takes time)
   if is_desktop; then
-    print_flatpak_manual_instructions
+    setup_flatpak
     print_banner "Linking private dotfiles"
     install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
     setup_herdr

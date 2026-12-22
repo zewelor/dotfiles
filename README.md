@@ -10,6 +10,9 @@ The `server` profile uses prebuilt CLI binaries and does not require
 Its Neovim configuration uses standard syntax highlighting and the default
 Telescope sorter, without compiling Tree-sitter parsers or `fzf-native`.
 
+The `desktop` profile includes [Gear Lever for AppImages](#desktop-appimages).
+Choose which AppImages to install on each machine.
+
 ```bash
 git clone https://github.com/zewelor/dotfiles && cd dotfiles && make install
 ```
@@ -121,9 +124,28 @@ When upgrading from the old public locations, inspect and remove the old managed
 file links before running the private section. Stow stops on those stale links;
 it does not replace them automatically.
 
-After a successful Flatpak update, `update-all` removes unused dependencies
+### Desktop AppImages
+
+The full `desktop` installation and `make install-desktop-assets` both reuse
+an existing user or system installation of Gear Lever. If needed, the installer
+installs Flatpak via APT, adds Flathub and installs Gear Lever system-wide.
+
+To add an application such as Music Assistant to the desktop menu, download
+its AppImage and use the `gearlever` Zsh alias in a new shell.
+
+```zsh
+gearlever --integrate /path/to/app.AppImage
+gearlever --list-installed --json
+gearlever --list-updates
+```
+
+`update-all` updates Flatpaks first, then runs Gear Lever to update integrated
+AppImages. After a successful Flatpak update, it removes unused dependencies
 and warns about remaining unsupported runtimes. Cleanup and listing errors
 appear in the final failure summary.
+
+If the installed list shows `"manager": null`, open `gearlever` and
+configure the application's update source.
 
 On desktop, Flatpak directories under `~/.var/app` that match the private
 configuration must be real directories. The installer creates missing ones and
