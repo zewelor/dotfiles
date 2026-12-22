@@ -262,13 +262,15 @@ sudo() {
         )
 
     def test_command_runs_from_target_home_with_target_environment(self):
+        (self.home / ".profile").write_text("export PATH=/login-only\n")
         result = self.run_command(
-            'printf "%s\\n" "$PWD" "$HOME" "$MISE_CONFIG_DIR"'
+            'printf "%s\\n" "$PWD" "$HOME" "$MISE_CONFIG_DIR" "$PATH"'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [
             str(self.home), str(self.home),
             str(self.home / ".config/mise"),
+            "/usr/bin:/bin",
         ])
 
     def test_missing_home_prevents_command_execution(self):

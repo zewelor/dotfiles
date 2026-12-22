@@ -429,7 +429,7 @@ function update-all () {
   local -a target_mise_policy=()
   run_for_target_user () {
     # sudo -H sets HOME but keeps the caller's working directory, possibly /root.
-    sudo -H -u "${target_user}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" MISE_CONFIG_DIR="${target_mise_config_dir}" "${target_mise_policy[@]}" sh -lc "cd \"\$HOME\" || exit; ${1}"
+    sudo -H -u "${target_user}" env -u MISE_GLOBAL_CONFIG_FILE -u MISE_CEILING_PATHS PATH="${user_tool_env_path}" MISE_CONFIG_DIR="${target_mise_config_dir}" "${target_mise_policy[@]}" sh -c "cd \"\$HOME\" || exit; ${1}"
   }
 
   run_quietly_on_success () {
