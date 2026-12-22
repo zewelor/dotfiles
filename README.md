@@ -344,20 +344,6 @@ refreshed values; already running processes retain their existing environment.
 - Its configuration is stowed from `prv/.config/foot/` to `~/.config/foot/` and uses the transparent Catppuccin Latte theme.
 - On desktop installs, `./install` offers to install `foot` with `foot-terminfo` when it is missing.
 
-## Summarize
-
-- `prv/.summarize/config.json` is a desktop seed, not a Stow package. Summarize rewrites
-  `~/.summarize/config.json` during `refresh-free`, so the runtime copy must be a
-  regular user-owned file.
-- `./install` preserves an existing regular config with mode `0600` and creates
-  new copies with that mode. It rejects config symlinks and other permissions;
-  resolve them manually first.
-- New copies default to Codex CLI with `gpt-6-luna` and `xhigh` reasoning;
-  Antigravity CLI is enabled as an alternative.
-- `summarize-refresh-free` places enabled CLI providers in their configured order
-  before the refreshed OpenRouter candidates. If the default model selects an
-  enabled CLI provider, it keeps that specific model in the candidate list.
-
 ## rclone NAS mount (desktop only)
 
 The install script can configure rclone to mount a NAS via WebDAV with local caching. This is useful for remote access over VPN where NFS/SMB performance suffers from latency.

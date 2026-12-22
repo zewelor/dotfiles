@@ -1115,7 +1115,6 @@ setup_ai() (
   fi
   setup_opencode
   setup_antigravity_cli
-  setup_summarize
 
   [[ -n "$codex_path$agy_path" ]] || return 0
   print_banner "Installing missing agent plugins..."
@@ -1137,57 +1136,6 @@ setup_ai() (
     fi
   done
 )
-
-# Seed Summarize once while leaving its runtime-written config unmanaged.
-setup_summarize() (
-  local target_dir="$HOME_DIR/.summarize"
-  local config_file="$target_dir/config.json"
-  local seed_file="$BASE_DIR/prv/.summarize/config.json"
-
-  print_banner "Setting up Summarize configuration..."
-  if [[ -L "$target_dir" || ( -e "$target_dir" && ! -d "$target_dir" ) ]]; then
-    echo "ERROR: Summarize runtime directory must be a real directory: $target_dir" >&2
-    return 1
-  fi
-  mkdir -p "$target_dir"
-
-  if [[ ! -f "$seed_file" ]]; then
-    echo "ERROR: Summarize config seed is missing: $seed_file" >&2
-    return 1
-  fi
-
-  if [[ -L "$config_file" || ( -e "$config_file" && ! -f "$config_file" ) ]]; then
-    echo "ERROR: Summarize config must be a regular file, not a link or directory: $config_file" >&2
-    return 1
-  fi
-
-  if [[ -f "$config_file" ]]; then
-    local config_mode
-    config_mode=$(stat -c '%a' -- "$config_file")
-    if [[ -L "$config_file" || ! -f "$config_file" ]]; then
-      echo "ERROR: Summarize config changed during setup: $config_file" >&2
-      return 1
-    fi
-    if [[ "$config_mode" != 600 ]]; then
-      echo "ERROR: Summarize config must have mode 0600: $config_file" >&2
-      printf 'Set permissions manually: chmod 600 -- %q\n' "$config_file" >&2
-      return 1
-    fi
-    echo "Keeping existing runtime-owned Summarize config: $config_file"
-    return 0
-  fi
-
-  local config_tmp
-  config_tmp=$(mktemp "$target_dir/.config.json.XXXXXX")
-  trap 'rm -f -- "$config_tmp"' EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  command install -m 600 "$seed_file" "$config_tmp"
-  ln -T -- "$config_tmp" "$config_file"
-  echo "Seeded runtime-owned Summarize config at $config_file"
-)
-
 
 # Function to setup Vim autoload directories and plugins.
 setup_vim() {
@@ -1475,7 +1423,7 @@ install_help() {
     printf '  make install-%-14s %-8s %s\n' "$parts[1]" "$parts[2]" "$parts[3]"
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
-  printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources and the Summarize seed.\n'
+  printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources.\n'
   printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
   printf 'Reading an existing Codex config requires system Python 3.11 or newer.\n'
   printf 'The vault section requires an interactive terminal. Tools also refresh completions.\n'
@@ -1538,10 +1486,6 @@ run_selected_section() {
   fi
   if [[ "$section" == ai ]] && [[ ! -d "$HOME_DIR/.agents/commands" || ! -d "$HOME_DIR/.agents/skills" ]]; then
     echo 'Error: shared agent commands or skills are missing; set up the private section first.' >&2
-    return 1
-  fi
-  if [[ "$section" == ai && ! -f "$BASE_DIR/prv/.summarize/config.json" ]]; then
-    echo 'Error: the Summarize seed is missing; set up the private section first.' >&2
     return 1
   fi
   if [[ "$section" == private ]] && [[ ! -d "$CONFIG_DIR" || -L "$CONFIG_DIR" || ! -d "$HOME_DIR/.var/app" ]]; then

@@ -373,7 +373,6 @@ setup_mise_desktop_tools() { print mise >> "$HOME_DIR/order" }
 setup_codex() { print codex >> "$HOME_DIR/order" }
 setup_opencode() { print opencode >> "$HOME_DIR/order" }
 setup_antigravity_cli() { print agy >> "$HOME_DIR/order" }
-setup_summarize() { print summarize >> "$HOME_DIR/order" }
 resolve_optional_tool_with_mise_shims() { REPLY=''; }
 setup_vim() { print vim >> "$HOME_DIR/order" }
 setup_terminal_emulator() { print terminal >> "$HOME_DIR/order" }
@@ -418,7 +417,7 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
                         self.assertNotIn("codex", stages)
                         continue
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    later = (["codex", "opencode", "agy", "summarize"] if profile == "desktop" else []) + ["completions"]
+                    later = (["codex", "opencode", "agy"] if profile == "desktop" else []) + ["completions"]
                     modern = version == "0.11.3"
                     expected = ["base"] + (["flatpak", "mise"] if profile == "desktop" else [])
                     expected += (["check"] + (["tools"] if profile == "desktop" else []) + ["install"] if modern else []) + later
@@ -443,7 +442,6 @@ configure_stow_apply() { return 0 }
 setup_codex() { touch "$HOME_DIR/configured"; }
 setup_opencode() { return 0 }
 setup_antigravity_cli() { return 0 }
-setup_summarize() { return 0 }
 ''')
         local_bin = self.home / ".local/bin"
         local_bin.mkdir(parents=True)
@@ -485,9 +483,6 @@ setup_summarize() { return 0 }
             shadow.chmod(0o755)
         for name in ("commands", "skills"):
             (self.home / ".agents" / name).mkdir(parents=True)
-        seed = repo / "prv/.summarize/config.json"
-        seed.parent.mkdir(parents=True)
-        seed.write_text("{}\n")
         codex_marketplaces = self.home / "codex-marketplaces.json"
         codex_plugins = self.home / "codex-plugins.json"
         agy_plugins = self.home / "agy-plugins.json"
@@ -589,13 +584,9 @@ configure_stow_apply() { return 0 }
 setup_codex() { touch "$HOME_DIR/configured"; }
 setup_opencode() { return 0 }
 setup_antigravity_cli() { return 0 }
-setup_summarize() { return 0 }
 ''')
         for name in ("commands", "skills"):
             (self.home / ".agents" / name).mkdir(parents=True)
-        seed = repo / "prv/.summarize/config.json"
-        seed.parent.mkdir(parents=True)
-        seed.write_text("{}\n")
         local_bin = self.home / ".local/bin"
         local_bin.mkdir(parents=True)
         shims = self.home / ".local/share/mise/shims"
@@ -683,13 +674,9 @@ esac
         repo = self.make_fixture('''
 setup_opencode() { return 0 }
 setup_antigravity_cli() { return 0 }
-setup_summarize() { return 0 }
 ''')
         for name in ("commands", "skills"):
             (self.home / ".agents" / name).mkdir(parents=True)
-        seed = repo / "prv/.summarize/config.json"
-        seed.parent.mkdir(parents=True)
-        seed.write_text("{}\n")
         shared = repo / ".codex/AGENTS.md"
         shared.parent.mkdir()
         shared.write_text("shared instructions\n")
@@ -782,37 +769,15 @@ esac
         self.assertEqual((self.home / "codex-profile").read_text().strip(), str(self.home / ".codex"))
         self.assertFalse(unused.exists())
 
-    def test_ai_section_requires_summarize_seed_before_any_setup(self):
-        self.profile("desktop")
-        repo = self.make_fixture('''
-configure_stow_apply() { touch "$HOME_DIR/stow-ran" }
-setup_codex() { touch "$HOME_DIR/codex-ran" }
-setup_opencode() { touch "$HOME_DIR/opencode-ran" }
-setup_antigravity_cli() { touch "$HOME_DIR/agy-ran" }
-setup_summarize() { touch "$HOME_DIR/summarize-ran" }
-''')
-        for name in ("commands", "skills"):
-            (self.home / ".agents" / name).mkdir(parents=True)
-        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
-                                env=self.env, cwd=repo, text=True, capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("private", result.stderr)
-        for name in ("stow", "codex", "opencode", "agy", "summarize"):
-            self.assertFalse((self.home / f"{name}-ran").exists())
-
     def test_ai_section_links_opencode_instructions_in_the_config_directory(self):
         self.profile("desktop")
         repo = self.make_fixture('''
 setup_codex() { return 0 }
 setup_antigravity_cli() { return 0 }
-setup_summarize() { return 0 }
 resolve_optional_tool_with_mise_shims() { REPLY=''; }
 ''')
         for name in ("commands", "skills"):
             (self.home / ".agents" / name).mkdir(parents=True)
-        seed = repo / "prv/.summarize/config.json"
-        seed.parent.mkdir(parents=True)
-        seed.write_text("{}\n")
         shared = repo / ".codex/AGENTS.md"
         shared.parent.mkdir()
         shared.write_text("shared instructions\n")
@@ -1316,7 +1281,6 @@ setup_herdr() { return 0 }
         repo = self.make_fixture('''
 setup_codex() { return 0 }
 setup_opencode() { return 0 }
-setup_summarize() { return 0 }
 resolve_optional_tool_with_mise_shims() { REPLY=''; }
 mkdir() {
   if [[ "${TEST_ANTIGRAVITY_RACE:-}" == mkdir && "${@[-1]:t}" == .gemini ]]; then
@@ -1344,9 +1308,6 @@ mv() {
         skill = self.home / ".agents/skills/example/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("skill\n")
-        seed = repo / "prv/.summarize/config.json"
-        seed.parent.mkdir(parents=True)
-        seed.write_text("{}\n")
         seed_rules = repo / ".gemini/GEMINI.md"
         seed_rules.parent.mkdir()
         import_rule = "@[Shared agent instructions](~/.codex/AGENTS.md)\n"
