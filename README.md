@@ -165,6 +165,13 @@ preview name variant="":
   from the `variants` mapping in `themes/<name>/info.yaml` for `--variant`.
   It requires a marker file and Mike Farah’s `yq`.
 
+For recipes that forward Ansible arguments, add
+`[metadata("complete", "-l", "ansible-hosts", "inventory", "openwrt_firmware")]`.
+Tab after `-l `, `--limit ` or `--limit=` reads `inventory/hosts` with Mike Farah’s
+`yq`. It suggests hosts from `all.children.openwrt_firmware` and its direct
+child groups, including references to sibling groups. This reads static YAML
+only and does not resolve dynamic inventories or deeper groups.
+
 Use single path components. Tab skips symlinks and never invokes a recipe.
 
 ## Shell startup

@@ -48,8 +48,35 @@ escape target:
 wrong target:
     @touch executed
 
+[metadata("complete", "-l", "ansible-hosts", "inventory", "routers")]
+upgrade *args:
+    @touch executed
+
 _complete-print-name:
     @touch executed
+""")
+            (project / "inventory").mkdir()
+            (project / "inventory/hosts").write_text("""
+all:
+  children:
+    routers:
+      hosts: {gateway: null}
+      children:
+        aps: null
+        switches: {}
+        bridges:
+          hosts: {bridge-east: null}
+          children:
+            nested:
+              hosts: {bridge-excluded: null}
+    aps:
+      hosts: {ap-office: null}
+    switches:
+      hosts: {switch-main: null}
+    bridges:
+      hosts: {bridge-west: null}
+    other:
+      hosts: {ap-outside: null}
 """)
             target = project / "targets/office"
             target.mkdir(parents=True)
@@ -79,6 +106,8 @@ for input in \
     'just print forest --' 'just print fo' 'just print forest --f' \
     'just print forest --force --lang pt' 'just print forest --lang=e' 'just print desert --lang d' \
     'just print mir' 'just print oth' 'just plan off' 'just plan bad' 'just plan lin' \
+    'just upgrade -CD -l ga' 'just upgrade --limit ap-o' 'just upgrade --limit=ga' \
+    'just upgrade -l sw' 'just upgrade -l bridge-e' 'just upgrade -l bridge-w' \
     'just unknown fa' 'just escape f' 'just wrong fa'; do
     buffer=''
     vared buffer || exit 1
@@ -91,6 +120,8 @@ done
                 "just print forest --force --lang pt-PT", "just print forest --lang=en",
                 "just print desert --lang de", "just print mir", "just print oth",
                 "just plan office", "just plan bad", "just plan lin",
+                "just upgrade -CD -l gateway", "just upgrade --limit ap-office", "just upgrade --limit=gateway",
+                "just upgrade -l switch-main", "just upgrade -l bridge-east", "just upgrade -l bridge-west",
                 "just unknown fallback", "just escape fallback", "just wrong fallback"])
             self.assertIn("Theme language", result.stdout)
             self.assertIn("Draft with available files", result.stdout)
