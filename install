@@ -526,8 +526,33 @@ setup_herdr() {
   fi
   mkdir -p "$dir"
 
-  install_with_stow -d "$plugin_source" -t "$plugin_target/config" config
+  install_with_stow -d "$plugin_source" -t "$plugin_target/config" config || return $?
+  setup_sheprd
 }
+
+setup_sheprd() (
+  local mode="${1:-bootstrap}" dir="$CONFIG_DIR/sheprd"
+  local source="$BASE_DIR/prv/.config/sheprd/config-gpui.local.toml"
+  print_banner "Configuring Sheprd"
+  if ! has sheprd; then
+    if [[ "$mode" == sync ]]; then
+      echo "Error: install the Sheprd CLI first." >&2
+      return 1
+    fi
+    echo "Skipping Sheprd settings: CLI not installed."
+    return 0
+  fi
+  if [[ ! -f "$source" ]]; then
+    echo "Error: missing $source. Run make install-private first." >&2
+    return 1
+  fi
+  require_local_file_path "$dir/config-gpui.local.toml" || return 1
+  require_local_file_path "$dir/config-gpui.lock" || return 1
+  mkdir -p -- "$dir" || return $?
+  cd -P -- "$dir" || return $?
+  [[ "$PWD" == "$dir" ]] || { echo "Sheprd directory changed: $dir" >&2; return 1; }
+  /usr/bin/python3 "$BASE_DIR/bin/sheprd-settings.py" "$mode" "$source"
+)
 
 # Remove only dangling links that were created by this repository.
 migrate_retired_managed_links() {
@@ -1403,7 +1428,8 @@ stow_base_dotfiles() {
 INSTALL_SECTIONS=(
   'profile|both|Choose and save the installation profile'
   'base|both|Prepare directories and stow the base configuration'
-  'private|desktop|Set up the private submodule, overrides, and Herdr'
+  'private|desktop|Set up the private submodule, overrides, Herdr, and Sheprd'
+  'sheprd|desktop|Explicitly sync shared Sheprd settings from the private configuration'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
   'desktop-assets|desktop|Install Gear Lever via Flatpak, show Flatpak instructions and stow scripts and fonts'
   'tools|desktop|Install desktop tools with mise'
@@ -1424,6 +1450,7 @@ install_help() {
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
   printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources.\n'
+  printf 'Full and private installs only initialize missing Sheprd settings files or report differences. Sheprd settings require Python 3.11+ and the Sheprd CLI.\n'
   printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
   printf 'Reading an existing Codex config requires system Python 3.11 or newer.\n'
   printf 'The vault section requires an interactive terminal. Tools also refresh completions.\n'
@@ -1513,6 +1540,9 @@ run_selected_section() {
       print_banner 'Linking private dotfiles'
       install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" .
       setup_herdr
+      ;;
+    sheprd)
+      setup_sheprd sync
       ;;
     vault)
       print_banner 'Secret environment variables from Vault (optional)'

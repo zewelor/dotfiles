@@ -698,6 +698,22 @@ Shared UI settings and keys remain in the public `.config/herdr/config.toml`;
 plugin checkouts and runtime state remain outside Git. The `server` profile
 does not link private plugin settings.
 
+On desktops with Sheprd installed, the full installer and `make install-private`
+initialize a missing `~/.config/sheprd/config-gpui.local.toml`. When the file
+already exists, they list differing shared keys and leave the file untouched.
+Stow skips the Sheprd directory.
+
+Run `make install-sheprd` to apply shared settings from
+`prv/.config/sheprd/config-gpui.local.toml` to this machine. This also works
+if you installed Sheprd later. Sync requires the Sheprd CLI and system Python
+3.11+. It uses `sheprd config set` in a temporary profile, then publishes
+the result only after all changes succeed. Check it with `sheprd config check`.
+
+Shared keys are `theme`, `agent_skill.install`, `palette.project_roots`,
+`status_bar.usage` and the font family for the terminal, sidebar, tabs and UI.
+Sheprd’s Projects picker uses `palette.project_roots` independently of Herdr
+Plus. Font sizes, layout, contrast and keys absent from the source stay local.
+
 Press `Ctrl+A`, then `Shift+O` to choose a project, or `Ctrl+A`, then
 `Shift+A` for Quick Actions.
 Press `Ctrl+A`, then `Space`, `Ctrl+Space` or `n` to switch to the next tab.

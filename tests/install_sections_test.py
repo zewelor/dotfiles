@@ -11,7 +11,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DESKTOP = ("private", "vault", "desktop-assets", "tools", "ai", "desktop")
+DESKTOP = ("private", "sheprd", "vault", "desktop-assets", "tools", "ai", "desktop")
 ALL_SECTIONS = ("profile", "base", *DESKTOP, "neovim", "completions", "shell")
 
 
