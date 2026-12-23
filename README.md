@@ -126,26 +126,20 @@ it does not replace them automatically.
 
 ### Desktop AppImages
 
-The full `desktop` installation and `make install-desktop-assets` both reuse
-an existing user or system installation of Gear Lever. If needed, the installer
-installs Flatpak via APT, adds Flathub and installs Gear Lever system-wide.
+The desktop profile installs Gear Lever to manage AppImages.
+Each full desktop installation or run of `make install-desktop-assets`
+replaces custom update sources for supported AppImages with stable GitHub
+releases. Configure other apps manually in Gear Lever.
 
-To add an application such as Music Assistant to the desktop menu, download
-its AppImage and use the `gearlever` Zsh alias in a new shell.
+To add an AppImage, run these commands from the repository root in a new
+Zsh session.
 
 ```zsh
 gearlever --integrate /path/to/app.AppImage
-gearlever --list-installed --json
-gearlever --list-updates
+make install-desktop-assets
 ```
 
-`update-all` updates Flatpaks first, then runs Gear Lever to update integrated
-AppImages. After a successful Flatpak update, it removes unused dependencies
-and warns about remaining unsupported runtimes. Cleanup and listing errors
-appear in the final failure summary.
-
-If the installed list shows `"manager": null`, open `gearlever` and
-configure the application's update source.
+`update-all` updates Flatpaks and integrated AppImages.
 
 On desktop, Flatpak directories under `~/.var/app` that match the private
 configuration must be real directories. The installer creates missing ones and

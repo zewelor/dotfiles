@@ -1311,6 +1311,15 @@ save_profile() {
 
 setup_flatpak() {
   print_banner "Setting up Gear Lever for AppImages"
+  local arch=""
+  case "$CPUTYPE" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=aarch64 ;;
+  esac
+  if [[ -n "$arch" ]] && ! has jq; then
+    echo "Error: jq is required to read the Gear Lever inventory. Run make base first." >&2
+    return 1
+  fi
   if ! has flatpak; then
     sudo apt-get install -y flatpak
   fi
@@ -1322,7 +1331,39 @@ setup_flatpak() {
     sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     sudo flatpak install --system --noninteractive -y flathub "$app_id"
   fi
+  if [[ -n "$arch" ]]; then
+    configure_appimage_sources "$app_id" "$arch"
+  else
+    echo "Skipping AppImage update sources: unsupported architecture $CPUTYPE."
+  fi
   print_flatpak_manual_instructions
+}
+
+configure_appimage_sources() {
+  local app_id="$1" arch="$2"
+  local -a sources=(
+    # Desktop ID, GitHub repository, filename prefix, supported architectures
+    buddy_for_opentodo.desktop OpenTodoApp/buddy-for-opentodo Buddy.for.OpenTodo amd64
+    music_assistant.desktop music-assistant/desktop-app Music.Assistant "amd64 aarch64"
+  )
+  local inventory desktop_id repo prefix architectures name appimage
+  print_banner "Configuring AppImage update sources"
+  inventory=$(flatpak run "$app_id" --list-installed --json)
+  for desktop_id repo prefix architectures in "${sources[@]}"; do
+    name="${prefix//./ }"
+    if [[ " $architectures " != *" $arch "* ]]; then
+      echo "Skipping $name: no AppImage configured for $arch."
+      continue
+    fi
+    appimage=$(jq -er --arg id "$desktop_id" 'first(.installed[] | select(.desktop_id == $id).path) // ""' <<< "$inventory")
+    if [[ -z "$appimage" ]]; then
+      echo "Skipping $name: not integrated. Use Gear Lever to integrate its AppImage first."
+      continue
+    fi
+    echo "Configuring $name: stable GitHub releases ($arch)."
+    flatpak run "$app_id" --set-update-source "$appimage" --manager GithubUpdater \
+      "repo=$repo" "repo_filename=${prefix}_*_${arch}.AppImage" allow_prereleases=false
+  done
 }
 
 # Display manual Flatpak actions discovered from the private configuration.
@@ -1485,7 +1526,7 @@ INSTALL_SECTIONS=(
   'private|desktop|Set up the private submodule, overrides, Herdr, and Sheprd'
   'sheprd|desktop|Explicitly sync shared Sheprd settings from the private configuration'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
-  'desktop-assets|desktop|Install Gear Lever via Flatpak, show Flatpak instructions and stow scripts and fonts'
+  'desktop-assets|desktop|Install Gear Lever, configure AppImage updates with jq on x86_64 and ARM64, show Flatpak instructions and stow scripts and fonts'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'
   'ai|desktop|Configure AI clients and install missing Codex and Antigravity plugins'

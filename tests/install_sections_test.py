@@ -76,11 +76,18 @@ class InstallSectionsTest(unittest.TestCase):
                 self.assertTrue(result.stderr)
                 self.assertEqual(list(self.home.iterdir()), [])
 
-    def run_desktop_assets(self, flatpak_state):
+    def run_desktop_assets(self, flatpak_state, installed=(), cpu="x86_64"):
         self.profile("desktop")
         repo = self.make_fixture('''
 configure_stow_apply() { return 0 }
-has() { [[ "$1" == flatpak && "$TEST_FLATPAK" != missing ]] }
+CPUTYPE="$TEST_CPU"
+has() {
+  case "$1" in
+    jq) [[ "$TEST_FLATPAK" != missing-jq ]] ;;
+    flatpak) [[ "$TEST_FLATPAK" != missing ]] ;;
+    *) return 1 ;;
+  esac
+}
 flatpak() {
   case "$*" in
     "list --app --columns=application")
@@ -90,6 +97,13 @@ flatpak() {
       fi
       print -r -- it.mijorus.gearlever.extra
       if [[ "$TEST_FLATPAK" == installed ]]; then print -r -- it.mijorus.gearlever; fi ;;
+    "run it.mijorus.gearlever --list-installed --json")
+      if [[ "$TEST_FLATPAK" == inventory-error ]]; then return 44; fi
+      print -r -- "$TEST_INVENTORY" ;;
+    "run it.mijorus.gearlever --set-update-source "*)
+      shift 3
+      print -rl -- "$@" >> "$HOME/sources"
+      if [[ "$TEST_FLATPAK" == source-error ]]; then return 45; fi ;;
     "override --user --show"*) return 0 ;;
     *) return 90 ;;
   esac
@@ -100,10 +114,11 @@ sudo() {
   if [[ "$1 $2" == "flatpak install" && "$TEST_FLATPAK" == install-error ]]; then return 43; fi
 }
 ''')
-        (repo / "prv/.var/app/org.fixture.App").mkdir(parents=True)
+        (repo / "prv/.var/app/org.fixture.App").mkdir(parents=True, exist_ok=True)
         return subprocess.run(["zsh", str(repo / "install"), "--section", "desktop-assets"],
-                              env={**self.env, "TEST_FLATPAK": flatpak_state}, cwd=self.home,
-                              text=True, capture_output=True, timeout=10)
+                              env={**self.env, "TEST_FLATPAK": flatpak_state, "TEST_CPU": cpu,
+                                   "TEST_INVENTORY": json.dumps({"schema_version": 1, "installed": installed})},
+                              cwd=self.home, text=True, capture_output=True, timeout=10)
 
     def test_desktop_assets_reports_permissions_on_first_flatpak_install(self):
         result = self.run_desktop_assets("missing")
@@ -118,6 +133,68 @@ sudo() {
         result = self.run_desktop_assets("installed")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.home / "commands").exists())
+        self.assertFalse((self.home / "sources").exists())
+
+        self.assertIn("Skipping Buddy for OpenTodo: not integrated", result.stdout)
+        self.assertIn("Skipping Music Assistant: not integrated", result.stdout)
+
+    def test_desktop_assets_requires_jq_before_installing_flatpak(self):
+        for cpu in ("x86_64", "aarch64"):
+            with self.subTest(cpu=cpu):
+                result = self.run_desktop_assets("missing-jq", cpu=cpu)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("jq", result.stderr)
+                self.assertFalse((self.home / "commands").exists())
+
+    def test_desktop_assets_sets_only_music_assistant_source_on_arm(self):
+        for cpu in ("aarch64", "arm64"):
+            with self.subTest(cpu=cpu):
+                result = self.run_desktop_assets("installed", [
+                    {"desktop_id": "buddy_for_opentodo.desktop", "path": "/Buddy.appimage"},
+                    {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage"},
+                ], cpu=cpu)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Skipping Buddy for OpenTodo: no AppImage configured for aarch64", result.stdout)
+                self.assertIn("Configuring Music Assistant", result.stdout)
+                self.assertEqual((self.home / "sources").read_text().splitlines(), [
+                    "/Music.appimage", "--manager", "GithubUpdater", "repo=music-assistant/desktop-app",
+                    "repo_filename=Music.Assistant_*_aarch64.AppImage", "allow_prereleases=false",
+                ])
+                (self.home / "sources").unlink()
+
+    def test_desktop_assets_skips_sources_on_unsupported_cpu(self):
+        result = self.run_desktop_assets("missing-jq", cpu="riscv64")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Skipping AppImage update sources", result.stdout)
+        self.assertIn("riscv64", result.stdout)
+        self.assertIn("org.fixture.App", result.stdout)
+        self.assertFalse((self.home / "sources").exists())
+
+    def test_desktop_assets_sets_sources_for_integrated_apps_only(self):
+        result = self.run_desktop_assets("installed", [
+            {"desktop_id": "buddy_for_opentodo.desktop", "path": "/My Apps/Buddy.appimage", "manager": None},
+            {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage", "manager": "GithubUpdater"},
+            {"desktop_id": "other.desktop", "path": "/other.appimage", "manager": None},
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / "sources").read_text().splitlines(), [
+            "/My Apps/Buddy.appimage", "--manager", "GithubUpdater", "repo=OpenTodoApp/buddy-for-opentodo",
+            "repo_filename=Buddy.for.OpenTodo_*_amd64.AppImage", "allow_prereleases=false",
+            "/Music.appimage", "--manager", "GithubUpdater", "repo=music-assistant/desktop-app",
+            "repo_filename=Music.Assistant_*_amd64.AppImage", "allow_prereleases=false",
+        ])
+
+    def test_desktop_assets_propagates_gearlever_inventory_failure(self):
+        result = self.run_desktop_assets("inventory-error")
+        self.assertEqual(result.returncode, 44, result.stdout + result.stderr)
+        self.assertFalse((self.home / "sources").exists())
+
+    def test_desktop_assets_propagates_gearlever_source_failure(self):
+        result = self.run_desktop_assets("source-error", [
+            {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage"},
+        ])
+        self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertEqual((self.home / "sources").read_text().splitlines()[0], "/Music.appimage")
 
     def test_desktop_assets_stops_on_flatpak_lookup_error(self):
         result = self.run_desktop_assets("broken")
