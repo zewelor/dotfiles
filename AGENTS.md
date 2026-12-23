@@ -34,6 +34,11 @@ i konfiguracji pisz po angielsku, ten plik po polsku.
 - Bieżące wersje, backendy i listę narzędzi odczytuj z `Makefile`, `install`,
   `.config/mise/config.toml`, konfiguracji shella oraz live CLI. Nie kopiuj
   zmiennego stanu do zawsze ładowanych instrukcji.
+- W głównym `README.md` opisuj, co użytkownik musi wiedzieć, wybrać lub
+  zrobić. Zachowuj istotne wymagania, ostrzeżenia i kroki przywracania.
+  Jeśli zmiana implementacji nie wpływa na użytkownika, nie aktualizuj
+  z jej powodu README. Zamiast kopiować listy i ustawienia z kodu, w razie
+  potrzeby odsyłaj do konfiguracji lub `--help`.
 - Pomijaj jawne ustawienia powtarzające domyślne zachowanie aplikacji.
   Zachowaj świadomie wybrany default z krótkim komentarzem, gdy wyjaśnia
   nieoczywistą zależność, np. konflikt skrótu między terminalowym UI a edytorem.
@@ -108,6 +113,10 @@ autoryzacji.
 ## Instalator i skrypty (MUST)
 
 - W `install` poprzedzaj każdy większy etap czytelnym `print_banner`.
+- W `install` informuj, co wykonujesz. Gdy pomijasz istotny krok, podaj jego
+  nazwę i przyczynę, np. nieobsługiwaną architekturę lub brak opcjonalnej
+  zależności. Jeśli użytkownik może usunąć przyczynę, wskaż jak. Pomijaj
+  w komunikatach rutynowe operacje wewnętrzne i kroki wykluczone przez profil.
 - Przy zmianach `install` zachowuj spójność pełnej instalacji, samodzielnych
   sekcji i `--help`, w tym kolejność etapów. Sekcje, poza wyborem profilu,
   wymagają zapisanego profilu i sprawdzają swoje zależności przed działaniem.
