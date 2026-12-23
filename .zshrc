@@ -1154,6 +1154,10 @@ _setup_completions() {
 
   register_cached_completions
 
+  # Discover loaders installed by mise completion zsh --tool ... --install.
+  if is_desktop; then
+    fpath+=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions")
+  fi
   zicompinit || return 1
   zicdreplay || return 1
   if [[ ${_comps[just]-} == _just ]] && has jq; then
