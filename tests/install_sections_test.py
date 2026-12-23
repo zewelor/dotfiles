@@ -1158,6 +1158,39 @@ setup_user_systemd_units() { touch "$HOME_DIR/units-ran" }
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.home / "units-ran").exists())
 
+    def test_private_section_reports_each_missing_ssh_public_key_once(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+setup_private_submodule() { return 0 }
+prepare_private_flatpak_targets() { return 0 }
+install_with_stow() { return 0 }
+setup_herdr() { return 0 }
+''')
+        (self.home / ".config").mkdir()
+        (self.home / ".var/app").mkdir(parents=True)
+        config = repo / "prv/.ssh/config.d/home"
+        config.parent.mkdir(parents=True)
+        config.write_text("Host a b\n  IdentityFile ~/.ssh/cluster.pub\n"
+                          "Host c\n  IdentityFile ~/.ssh/cluster.pub\n"
+                          "Host d\n  IdentityFile ~/.ssh/storage.pub\n"
+                          "Host e\n  IdentityFile ~/.ssh/id_local\n")
+        for missing in (("cluster", "storage"), ("storage",), ()):
+            result = subprocess.run(["zsh", str(repo / "install"), "--section", "private"],
+                                    env={**self.env, "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                    cwd=repo, text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stderr.count("Bitwarden"), len(missing))
+            self.assertNotIn("id_local", result.stderr)
+            if missing:
+                self.assertIn("Public key", result.stderr)
+                for name in missing:
+                    key = self.home / ".ssh" / f"{name}.pub"
+                    self.assertEqual(result.stderr.count(str(key)), 1)
+                    self.assertFalse(key.exists())
+                key = self.home / ".ssh" / f"{missing[0]}.pub"
+                key.parent.mkdir(exist_ok=True)
+                key.touch()
+
     def test_private_section_keeps_desktop_runtime_directories_local(self):
         self.profile("desktop")
         repo = self.make_fixture('''

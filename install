@@ -375,6 +375,31 @@ prepare_private_flatpak_targets() {
   done
 }
 
+link_private_dotfiles() {
+  print_banner "Linking private dotfiles"
+  install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" .
+  warn_missing_ssh_public_keys
+  setup_herdr
+}
+
+# Private SSH aliases share public key files that select keys in the Bitwarden agent.
+warn_missing_ssh_public_keys() {
+  local config="$BASE_DIR/prv/.ssh/config.d/home" directive identity rest key
+  local -aU keys=()
+  [[ -f "$config" ]] || return 0
+  while read -r directive identity rest; do
+    if [[ "${directive:l}" == identityfile && "$identity" == '~/.ssh/'*.pub ]]; then
+      keys+=("$HOME_DIR/${identity#*/}")
+    fi
+  done < "$config"
+
+  for key in "${keys[@]}"; do
+    if [[ ! -f "$key" ]]; then
+      print -ru2 -- "Warning: Missing $key. In Bitwarden, open SSH Keys → ${key:t:r} and save only the Public key field to that file. Leave the private key in the vault."
+    fi
+  done
+}
+
 # Keep desktop application state out of the private checkout.
 prepare_private_stow_targets() {
   local dir
@@ -1479,6 +1504,7 @@ install_help() {
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
   printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources.\n'
+  printf 'Full desktop and private installs warn about missing SSH public key files.\n'
   printf 'Interactive full desktop installs and the desktop section offer autostart for local Codex conversation search and resume.\n'
   printf 'Full and private installs only initialize missing Sheprd settings files or report differences. Sheprd settings require Python 3.11+ and the Sheprd CLI.\n'
   printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
@@ -1567,9 +1593,7 @@ run_selected_section() {
       configure_stow_apply
       setup_private_submodule
       prepare_private_stow_targets
-      print_banner 'Linking private dotfiles'
-      install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" .
-      setup_herdr
+      link_private_dotfiles
       ;;
     sheprd)
       setup_sheprd sync
@@ -1659,9 +1683,7 @@ run_installation() {
   # Link private files before configuring desktop services.
   if is_desktop; then
     setup_flatpak
-    print_banner "Linking private dotfiles"
-    install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
-    setup_herdr
+    link_private_dotfiles
 
     setup_desktop_assets
 
