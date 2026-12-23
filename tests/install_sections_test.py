@@ -1073,6 +1073,66 @@ kwriteconfig6() { touch "$CONFIG_DIR/kde-write" }
         self.assertIn("must be a real directory", result.stderr)
         self.assertEqual(list(foreign.iterdir()), [])
 
+    def test_desktop_offers_local_agent_history(self):
+        self.profile("desktop")
+        repo = self.make_fixture('''
+setup_terminal_emulator() { return 0 }
+setup_kde_terminal_shortcut() { return 0 }
+has() { [[ "$1" == systemctl ]] }
+systemctl() {
+  print -r -- "$*" >> "$HOME/calls"
+  if [[ "$2" == is-enabled ]]; then
+    [[ "$UNIT_STATE" != error ]] || return 1
+    print -r -- "$UNIT_STATE"
+    [[ "$UNIT_STATE" == enabled ]]
+  fi
+}
+''')
+        units = self.home / ".config/systemd/user"
+        units.mkdir(parents=True)
+        for name in ("docker-prune.service", "docker-prune.timer", "rclone-nas.service",
+                     "rclone-sleep-handler.service", "atuin-ai.service"):
+            (units / name).touch()
+        for name in ("bin/atuin-ai", ".zinit/plugins/atuinsh---atuin/atuin", ".config/atuin-ai/config.toml"):
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o755)
+        calls = self.home / "calls"
+        for state, answer, action in (
+            ("linked", b"\n", "enable --now"), ("disabled", b"y\n", "enable --now"),
+            ("linked", b"n\n", None), ("enabled", b"\x04", None),
+            ("linked", None, None), ("error", b"y\n", None), ("linked", b"y\n", "enable"),
+        ):
+            with self.subTest(state=state, answer=answer):
+                if action == "enable":
+                    (self.home / ".zinit/plugins/atuinsh---atuin/atuin").unlink()
+                calls.write_text("")
+                master, slave = pty.openpty()
+                try:
+                    if answer is not None:
+                        os.write(master, answer)
+                    result = subprocess.run(
+                        ["zsh", str(repo / "install"), "--section", "desktop"], cwd=repo,
+                        env={**self.env, "UNIT_STATE": state},
+                        stdin=slave if answer is not None else subprocess.DEVNULL,
+                        text=True, capture_output=True, timeout=10)
+                finally:
+                    os.close(master)
+                    os.close(slave)
+                if state == "error":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Cannot check atuin-ai.service", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                prompt = ("Enable local Codex conversation search and resume at login "
+                          "and start it now if Atuin is installed? [Y/n]")
+                self.assertEqual(prompt in result.stderr,
+                                 answer is not None and state in ("linked", "disabled"))
+                actions = [line for line in calls.read_text().splitlines() if " enable " in line]
+                self.assertEqual(actions, [f"--user {action} atuin-ai.service"] if action else [])
+                if action == "enable":
+                    self.assertIn("systemctl --user start atuin-ai.service", result.stdout)
+
     def test_desktop_section_requires_private_units_before_changes(self):
         self.profile("desktop")
         repo = self.make_fixture('''

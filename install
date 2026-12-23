@@ -797,6 +797,7 @@ setup_user_systemd_units() {
   local -a enable_now_units=()
   local joined_units=""
   local unit=""
+  local agent_unit=atuin-ai.service unit_state="" response
 
   if [[ -f "$CONFIG_DIR/systemd/user/rclone-nas.service" ]] \
     && [[ -f "$CONFIG_DIR/systemd/user/rclone-sleep-handler.service" ]] \
@@ -816,7 +817,7 @@ setup_user_systemd_units() {
     )
   fi
 
-  if (( ${#enable_units[@]} == 0 )) && (( ${#enable_now_units[@]} == 0 )); then
+  if ! is_interactive && (( ${#enable_units[@]} == 0 && ${#enable_now_units[@]} == 0 )); then
     return
   fi
 
@@ -827,6 +828,7 @@ setup_user_systemd_units() {
 
   if ! systemctl --user show-environment >/dev/null 2>&1; then
     echo "systemd user manager is not available in this session."
+    echo "Run make install-desktop in an interactive desktop session to configure Codex conversation history."
     if (( ${#enable_units[@]} )); then
       joined_units="${(j: :)enable_units}"
       echo "Enable these later: systemctl --user daemon-reload && systemctl --user enable $joined_units"
@@ -838,6 +840,33 @@ setup_user_systemd_units() {
     return
   fi
 
+  # Stow's link makes the unit visible but does not enable it at login.
+  if is_interactive; then
+    if [[ ! -f "$CONFIG_DIR/systemd/user/$agent_unit" || ! -x "$HOME_DIR/bin/atuin-ai" ||
+          ! -f "$CONFIG_DIR/atuin-ai/config.toml" ]]; then
+      echo "Codex conversation history requires private files. Run make install-private, then make install-desktop." >&2
+    elif ! unit_state=$(systemctl --user is-enabled "$agent_unit") && [[ "$unit_state" != (linked|disabled) ]]; then
+      echo "Cannot check $agent_unit for autostart (state: $unit_state)." >&2
+      return 1
+    fi
+  fi
+
+  if [[ "$unit_state" == (linked|disabled) ]]; then
+    print_banner "Codex conversation history"
+    read -r "response?Enable local Codex conversation search and resume at login and start it now if Atuin is installed? [Y/n] "
+    if [[ -z "$response" || "$response" == [Yy] || "${response:l}" == yes ]]; then
+      if [[ -x "$HOME_DIR/.zinit/plugins/atuinsh---atuin/atuin" ]]; then
+        enable_now_units+=("$agent_unit")
+      else
+        enable_units+=("$agent_unit")
+        echo "After the first Zsh startup installs Atuin, run systemctl --user start $agent_unit."
+      fi
+    fi
+  fi
+
+  if (( ${#enable_units[@]} == 0 && ${#enable_now_units[@]} == 0 )); then
+    return
+  fi
   print_banner "Enabling user systemd units"
   systemctl --user daemon-reload
 
@@ -1450,6 +1479,7 @@ install_help() {
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
   printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources.\n'
+  printf 'Interactive full desktop installs and the desktop section offer autostart for local Codex conversation search and resume.\n'
   printf 'Full and private installs only initialize missing Sheprd settings files or report differences. Sheprd settings require Python 3.11+ and the Sheprd CLI.\n'
   printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
   printf 'Reading an existing Codex config requires system Python 3.11 or newer.\n'
@@ -1626,7 +1656,7 @@ run_installation() {
     setup_storagebox_media_mount
   fi
 
-  # Private overrides and fonts after all Y/N prompts (font cache takes time)
+  # Link private files before configuring desktop services.
   if is_desktop; then
     setup_flatpak
     print_banner "Linking private dotfiles"

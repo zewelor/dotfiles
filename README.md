@@ -509,11 +509,11 @@ sudoedit /etc/fstab
 sudo systemctl daemon-reload
 ```
 
-## Scheduled user jobs
+## User services and scheduled jobs
 
 - Desktop user units live in `prv/.config/systemd/user/` and are stowed to `~/.config/systemd/user/`.
 - Manage server jobs separately through Ansible.
-- Register units in `install` via `setup_user_systemd_units()` so `./install` reloads `systemd --user` and enables them automatically.
+- Interactive desktop installation and `make install-desktop` offer local search and resume for Codex conversations (`Ctrl+G` in Zsh insert mode). Accept to start `atuin-ai.service` and enable it at login. If Atuin is missing, open Zsh to install it, then run `systemctl --user start atuin-ai.service`. Declining leaves the service unchanged. Already enabled services skip the prompt.
 - Use `Persistent=true` in timers when a missed run should fire on the next login/resume instead of being skipped.
 - `docker-prune.timer` / `docker-prune.service`: Runs monthly (`*-*-01 03:00:00`) to prune unused Docker images, stopped containers, unused networks, and build cache. The `until=336h` filter uses creation time for images, containers, and networks, so an old container stopped recently can be removed with its writable layer. Enabled by the desktop installer when `/usr/bin/docker` and the user systemd manager are available.
 
