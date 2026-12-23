@@ -397,7 +397,6 @@ alias czysc_dpkg="\sudo apt autoremove -y --purge ; \sudo apt autoclean ; dpkg -
 alias duze_pakiety="dpkg-query -Wf '\${Installed-Size}\t\${Package}\n' | sort -rn | head -30 | awk '{printf \"%.1f MB\t%s\n\", \$1/1024, \$2}'"
 alias apt_obsolete="aptitude search '~o'"
 
-# Pipx nees to be updated as user
 function update () {
   sudo sh -c 'apt autoremove -y --purge && apt update && apt full-upgrade -y && apt autoremove -y --purge'
 }
@@ -577,17 +576,6 @@ fi"
   else
     echo
     echo "[zinit] Skipping zinit update: '${zinit_script}' not found for user '${target_user}'."
-  fi
-
-  if has "pipx"; then
-    echo
-    echo "[pipx] Upgrading pipx packages"
-    if "${as_target[@]}" pipx upgrade-all --include-injected; then
-      echo "[pipx] Upgrade complete"
-    else
-      echo "[pipx] Upgrade failed"
-      failures+=(pipx)
-    fi
   fi
 
   local target_zshrc_path="${target_home}/.zshrc"
