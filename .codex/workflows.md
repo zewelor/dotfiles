@@ -60,3 +60,23 @@
   Treat matching fields as saved. If the readback is unavailable, report the
   pending update as unverified. Report confirmed write failures with the
   pending update.
+
+## Software installation
+
+Keep project dependencies local and one-off tools temporary.
+Manage server installations through Ansible inventory.
+
+Apply these defaults only to persistent installs when the target machine's
+`~/.zshrc.d/profile.zsh` sets `DOTFILES_PROFILE=desktop`.
+
+- Check existing installations and prefer channels maintained by
+  `update-all`. Explain exceptions and how updates will work.
+- Check the upstream project's installation instructions and available
+  packages before choosing an installation method.
+- Prefer prebuilt CLIs via `mise-local <tool>`. Outside interactive Zsh or
+  with `MISE_CONFIG_DIR` set, use
+  `mise use --path "$HOME/.config/mise/config.local.toml" <tool>`.
+  Leave shared dotfiles-managed configuration unchanged unless requested.
+  Verify the active executable and version.
+- For GUI apps, prefer official APT repositories, then Flatpak, then AppImage.
+  Integrate AppImages with Gear Lever and verify their update manager.

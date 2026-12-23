@@ -30,6 +30,8 @@ project-specific labels before using them.
 - Author skills maintained by `~/personal/agents-skills` in that repository.
   Follow its `AGENTS.md` to locate the source skill. Treat copies under
   `~/.agents` and the Codex plugin cache as installed copies.
+- Before installing software, follow
+  [Software installation](workflows.md#software-installation).
 
 ## Code and verification
 
