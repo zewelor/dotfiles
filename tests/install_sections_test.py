@@ -96,7 +96,8 @@ flatpak() {
         return 42
       fi
       print -r -- it.mijorus.gearlever.extra
-      if [[ "$TEST_FLATPAK" == installed ]]; then print -r -- it.mijorus.gearlever; fi ;;
+      if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == gear-only ]]; then print -r -- it.mijorus.gearlever; fi
+      if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == sane-only ]]; then print -r -- io.github.AllanChain.sane-break; fi ;;
     "run it.mijorus.gearlever --list-installed --json")
       if [[ "$TEST_FLATPAK" == inventory-error ]]; then return 44; fi
       print -r -- "$TEST_INVENTORY" ;;
@@ -125,11 +126,22 @@ sudo() {
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         commands = (self.home / "commands").read_text().splitlines()
         self.assertEqual(commands[0], "apt-get install -y flatpak")
-        self.assertIn("flathub it.mijorus.gearlever", commands[-1])
+        self.assertIn("flathub it.mijorus.gearlever io.github.AllanChain.sane-break", commands[-1])
         self.assertIn("flatpak override --user --filesystem=", result.stdout)
         self.assertIn("org.fixture.App", result.stdout)
 
-    def test_desktop_assets_reuses_gearlever(self):
+    def test_desktop_assets_installs_only_missing_flatpak(self):
+        for state, missing in (("gear-only", "io.github.AllanChain.sane-break"),
+                               ("sane-only", "it.mijorus.gearlever")):
+            with self.subTest(state=state):
+                result = self.run_desktop_assets(state)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                commands = self.home / "commands"
+                self.assertEqual(commands.read_text().splitlines()[-1],
+                                 f"flatpak install --system --noninteractive -y flathub {missing}")
+                commands.unlink()
+
+    def test_desktop_assets_reuses_installed_flatpaks(self):
         result = self.run_desktop_assets("installed")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.home / "commands").exists())

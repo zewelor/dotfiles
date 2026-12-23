@@ -126,7 +126,10 @@ it does not replace them automatically.
 
 ### Desktop AppImages
 
-The desktop profile installs Gear Lever to manage AppImages.
+Desktop setup reuses existing user or system installations of Gear Lever and
+Sane Break. It installs missing apps system-wide from Flathub, installing
+Flatpak via APT if needed.
+
 Each full desktop installation or run of `make install-desktop-assets`
 replaces custom update sources for supported AppImages with stable GitHub
 releases. Configure other apps manually in Gear Lever.

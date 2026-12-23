@@ -1310,7 +1310,7 @@ save_profile() {
 }
 
 setup_flatpak() {
-  print_banner "Setting up Gear Lever for AppImages"
+  print_banner "Setting up Gear Lever and Sane Break"
   local arch=""
   case "$CPUTYPE" in
     x86_64) arch=amd64 ;;
@@ -1324,15 +1324,20 @@ setup_flatpak() {
     sudo apt-get install -y flatpak
   fi
 
-  local app_id=it.mijorus.gearlever
-  local -a apps
+  local gearlever=it.mijorus.gearlever app_id
+  local -a apps missing=()
   apps=("${(@f)$(flatpak list --app --columns=application)}") || return $?
-  if (( ! ${apps[(Ie)$app_id]} )); then
+  for app_id in "$gearlever" io.github.AllanChain.sane-break; do
+    if (( ! ${apps[(Ie)$app_id]} )); then
+      missing+=("$app_id")
+    fi
+  done
+  if (( ${#missing} )); then
     sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    sudo flatpak install --system --noninteractive -y flathub "$app_id"
+    sudo flatpak install --system --noninteractive -y flathub "${missing[@]}"
   fi
   if [[ -n "$arch" ]]; then
-    configure_appimage_sources "$app_id" "$arch"
+    configure_appimage_sources "$gearlever" "$arch"
   else
     echo "Skipping AppImage update sources: unsupported architecture $CPUTYPE."
   fi
@@ -1526,7 +1531,7 @@ INSTALL_SECTIONS=(
   'private|desktop|Set up the private submodule, overrides, Herdr, and Sheprd'
   'sheprd|desktop|Explicitly sync shared Sheprd settings from the private configuration'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
-  'desktop-assets|desktop|Install Gear Lever, configure AppImage updates with jq on x86_64 and ARM64, show Flatpak instructions and stow scripts and fonts'
+  'desktop-assets|desktop|Install Gear Lever and Sane Break, configure AppImage updates with jq on x86_64 and ARM64, show Flatpak instructions and stow scripts and fonts'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'
   'ai|desktop|Configure AI clients and install missing Codex and Antigravity plugins'
