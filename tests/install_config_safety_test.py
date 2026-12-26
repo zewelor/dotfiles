@@ -263,6 +263,28 @@ run_installation
         self.assertFalse((target / "config.toml").is_symlink())
         self.assertFalse(self.marker.exists())
 
+    def test_mise_does_not_link_inside_a_directory_created_during_setup(self):
+        self.install.write_text(self.script + '''
+ln() {
+  command mkdir -- "${@[-1]}" || return 1
+  command ln "$@"
+}
+''' + self.overrides)
+        result = self.run_step("setup_mise_desktop_tools")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        conflict = self.home / ".config/mise/config.toml"
+        self.assertEqual(list(conflict.iterdir()), [])
+        self.assertFalse(self.marker.exists())
+
+    def test_mise_recreates_missing_local_config_behind_managed_link(self):
+        target = self.home / ".config/mise"
+        target.mkdir(parents=True)
+        source = self.repo / ".config/mise/config.local.toml"
+        (target / source.name).symlink_to(source)
+        result = self.run_step("setup_mise_desktop_tools")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(source.read_text(), "")
+
     def test_mise_accepts_managed_links_and_is_idempotent(self):
         for _ in range(2):
             result = self.run_step("setup_mise_desktop_tools")

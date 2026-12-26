@@ -629,16 +629,17 @@ setup_mise_desktop_tools() {
   print_banner "Setting up mise configuration..."
   local mise_config_dir="$BASE_DIR/.config/mise"
   local local_config="$mise_config_dir/config.local.toml"
-  local config_file src dst resolved_dst resolved_src
+  local src dst resolved_dst resolved_src
+  local -a configs=("$mise_config_dir/config.toml" "$local_config")
 
   require_real_directory_path "$CONFIG_DIR/mise" || return 1
 
   # Check both destinations before creating either link.
-  for config_file in config.toml config.local.toml; do
-    src="$mise_config_dir/$config_file"
-    dst="$CONFIG_DIR/mise/$config_file"
-    if [[ -L "$dst" ]] && resolved_dst=$(readlink -f "$dst") && \
-      resolved_src=$(readlink -f "$src") && [[ "$resolved_dst" == "$resolved_src" ]]; then
+  for src in "${configs[@]}"; do
+    dst="$CONFIG_DIR/mise/${src:t}"
+    # A managed local link may still point to the file created below.
+    if [[ -L "$dst" ]] && resolved_dst=$(readlink -f -- "$dst") && \
+      resolved_src=$(readlink -f -- "$src") && [[ "$resolved_dst" == "$resolved_src" ]]; then
       continue
     fi
     if [[ -e "$dst" || -L "$dst" ]]; then
@@ -653,19 +654,10 @@ setup_mise_desktop_tools() {
   fi
 
   mkdir -p "$CONFIG_DIR/mise"
-  for config_file in config.toml config.local.toml; do
-    src="$mise_config_dir/$config_file"
-    dst="$CONFIG_DIR/mise/$config_file"
-
-    if [[ -e "$dst" ]] && [[ "$(readlink -f "$dst")" == "$(readlink -f "$src")" ]]; then
-      continue
-    fi
-    if [[ -e "$dst" || -L "$dst" ]]; then
-      echo "Error: refusing to replace unmanaged mise config: $dst" >&2
-      return 1
-    fi
-
-    ln -s "$src" "$dst"
+  for src in "${configs[@]}"; do
+    dst="$CONFIG_DIR/mise/${src:t}"
+    [[ -L "$dst" && "$dst" -ef "$src" ]] && continue
+    ln -sT -- "$src" "$dst" || return 1
   done
 
   if [[ ! -x "$MISE_BIN" ]]; then
