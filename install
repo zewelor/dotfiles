@@ -1221,52 +1221,57 @@ setup_vim() {
   vim +PlugInstall +qall
 }
 
-# Select the profile in memory; the caller decides when to persist it.
-configure_profile() {
+# Keep the call chain out of || and if so ERR_EXIT applies inside profile.zsh.
+read_profile_value() {
+  unset DOTFILES_PROFILE
+  trap 'echo "Error: could not read saved profile." >&2' ZERR
+  source "$1" >/dev/null
+  # Validate before command substitution strips trailing newlines. An invalid
+  # value returns no output so an explicit profile can replace it.
+  case "${DOTFILES_PROFILE:-}" in
+    desktop|server) print -r -- "$DOTFILES_PROFILE" ;;
+  esac
+}
+
+load_saved_profile() {
   local profile_file="$HOME_DIR/.zshrc.d/profile.zsh"
   require_local_file_path "$profile_file" || return 1
+  if [[ ! -f "$profile_file" ]]; then
+    echo "Error: no saved profile in $profile_file; run ./install --section profile first." >&2
+    return 1
+  fi
+  DOTFILES_PROFILE=$(read_profile_value "$profile_file")
+  if [[ -z "$DOTFILES_PROFILE" ]]; then
+    echo "Error: invalid saved profile in $profile_file." >&2
+    return 1
+  fi
+  export DOTFILES_PROFILE
+}
 
-  validate_profile() {
-    local profile="$1"
-    if [[ "$profile" != "desktop" && "$profile" != "server" ]]; then
-      echo "Error: Invalid DOTFILES_PROFILE '$profile'. Must be 'desktop' or 'server'." >&2
+# An explicit profile skips the prompt. Only full installs and the profile
+# section can select a new profile.
+configure_profile() {
+  local profile_file="$HOME_DIR/.zshrc.d/profile.zsh" response choice
+  require_local_file_path "$profile_file" || return 1
+
+  if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
+    if [[ "$DOTFILES_PROFILE" != (desktop|server) ]]; then
+      echo "Error: Invalid DOTFILES_PROFILE '$DOTFILES_PROFILE'. Must be 'desktop' or 'server'." >&2
       return 1
     fi
-  }
-
-  # Check if DOTFILES_PROFILE is passed via environment
-  if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
-    validate_profile "$DOTFILES_PROFILE"
-
     echo "Profile: $DOTFILES_PROFILE"
-    unfunction validate_profile
     return
   fi
 
-  # Load existing profile if available
   if [[ -f "$profile_file" ]]; then
-    source "$profile_file"
-    validate_profile "${DOTFILES_PROFILE:-}"
-  fi
-
-  # Check for non-interactive shell
-  if ! is_interactive; then
-    if [[ -z "${DOTFILES_PROFILE:-}" ]]; then
-      echo "Error: Non-interactive install requires DOTFILES_PROFILE=desktop or DOTFILES_PROFILE=server." >&2
-      return 1
-    fi
+    load_saved_profile
     echo "Profile: $DOTFILES_PROFILE"
-    unfunction validate_profile
-    return
-  fi
-
-  if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
-    echo "Profile: $DOTFILES_PROFILE"
+    is_interactive || return 0
     read -r "response?Do you want to change the profile? [y/N] "
-    if [[ ! "$response" =~ ^[Yy]$ ]]; then
-      unfunction validate_profile
-      return
-    fi
+    [[ "$response" == [Yy] ]] || return 0
+  elif ! is_interactive; then
+    echo "Error: Non-interactive install requires DOTFILES_PROFILE=desktop or DOTFILES_PROFILE=server." >&2
+    return 1
   fi
 
   print_banner "Configuration Profile"
@@ -1274,21 +1279,11 @@ configure_profile() {
   echo "1) Desktop (Full installation: GUI tools, fonts, GitHub CLI, etc.)"
   echo "2) Server (Minimal installation: Core tools only)"
   read -r "choice?Enter choice [1/2]: "
-
   case "$choice" in
-    1)
-      export DOTFILES_PROFILE="desktop"
-      ;;
-    2)
-      export DOTFILES_PROFILE="server"
-      ;;
-    *)
-      echo "Error: Invalid profile choice '$choice'." >&2
-      unfunction validate_profile
-      return 1
-      ;;
+    1) export DOTFILES_PROFILE=desktop ;;
+    2) export DOTFILES_PROFILE=server ;;
+    *) echo "Error: Invalid profile choice '$choice'." >&2; return 1 ;;
   esac
-  unfunction validate_profile
   echo "Profile: $DOTFILES_PROFILE"
 }
 
@@ -1298,7 +1293,7 @@ save_profile() {
   require_local_file_path "$profile_file" || return 1
   local current_file_profile=""
   if [[ -f "$profile_file" ]]; then
-    current_file_profile=$(unset DOTFILES_PROFILE; source "$profile_file" >/dev/null && print -r -- "${DOTFILES_PROFILE:-}") || return 1
+    current_file_profile=$(read_profile_value "$profile_file")
     [[ "$DOTFILES_PROFILE" == "$current_file_profile" ]] && return 0
   fi
   mkdir -p "$HOME_DIR/.zshrc.d"
@@ -1557,21 +1552,29 @@ install_help() {
   printf 'Neovim requires base configuration and Neovim >= 0.11.3; desktop also requires mise and build/runtime dependencies.\n'
 }
 
-load_section_profile() {
-  local profile_file="$HOME_DIR/.zshrc.d/profile.zsh"
-  require_local_file_path "$profile_file" || return 1
-  [[ -f "$profile_file" ]] || {
-    echo "Error: no saved profile in $profile_file; run ./install --section profile first." >&2
-    return 1
-  }
-  DOTFILES_PROFILE=$(unset DOTFILES_PROFILE; source "$profile_file" >/dev/null || exit 1; print -r -- "${DOTFILES_PROFILE:-}") || {
-    echo "Error: could not read profile from $profile_file." >&2
-    return 1
-  }
-  case "$DOTFILES_PROFILE" in
-    desktop|server) export DOTFILES_PROFILE ;;
-    *) echo "Error: invalid saved profile in $profile_file." >&2; return 1 ;;
-  esac
+refresh_shell_completions() {
+  print_banner 'Refreshing static shell completions'
+  "$BASE_DIR/bin/update-shell-completions"
+}
+
+setup_base_dotfiles() {
+  prepare_stow_targets
+  migrate_retired_managed_links
+  print_banner "Linking dotfiles into $HOME_DIR"
+  stow_base_dotfiles
+}
+
+setup_desktop_secrets() {
+  print_banner 'Secret environment variables from Vault (optional)'
+  add_secret_envs_from_vault
+  setup_rclone
+  setup_storagebox_media_mount
+}
+
+setup_desktop_session() {
+  setup_terminal_emulator
+  setup_kde_terminal_shortcut
+  setup_user_systemd_units
 }
 
 run_selected_section() {
@@ -1599,28 +1602,10 @@ run_selected_section() {
     save_profile
     return
   fi
-  load_section_profile || return 1
+  load_saved_profile
   if [[ "$allowed" == desktop && "$DOTFILES_PROFILE" != desktop ]]; then
     echo "Error: section '$section' requires the desktop profile; current profile is '$DOTFILES_PROFILE'." >&2
     return 1
-  fi
-  if [[ "$section" == vault ]]; then
-    if ! is_interactive; then
-      echo "Error: section 'vault' requires an interactive terminal." >&2
-      return 1
-    fi
-    require_rclone_template || return 1
-  fi
-  if [[ "$section" == ai ]] && [[ ! -d "$HOME_DIR/.agents/commands" || ! -d "$HOME_DIR/.agents/skills" ]]; then
-    echo 'Error: shared agent commands or skills are missing; set up the private section first.' >&2
-    return 1
-  fi
-  if [[ "$section" == private ]] && [[ ! -d "$CONFIG_DIR" || -L "$CONFIG_DIR" || ! -d "$HOME_DIR/.var/app" ]]; then
-    echo 'Error: base runtime directories are missing; run the base section first.' >&2
-    return 1
-  fi
-  if [[ "$section" == private ]]; then
-    require_real_directory_path "$HOME_DIR/.var/app" || return 1
   fi
 
   case "$section" in
@@ -1628,12 +1613,14 @@ run_selected_section() {
       init_colors
       require_zsh_login_shell
       configure_stow_apply
-      prepare_stow_targets
-      migrate_retired_managed_links
-      print_banner "Linking dotfiles into $HOME_DIR"
-      stow_base_dotfiles
+      setup_base_dotfiles
       ;;
     private)
+      if [[ ! -d "$CONFIG_DIR" || -L "$CONFIG_DIR" || ! -d "$HOME_DIR/.var/app" ]]; then
+        echo 'Error: base runtime directories are missing; run the base section first.' >&2
+        return 1
+      fi
+      require_real_directory_path "$HOME_DIR/.var/app" || return 1
       configure_stow_apply
       setup_private_submodule
       prepare_private_stow_targets
@@ -1643,10 +1630,12 @@ run_selected_section() {
       setup_sheprd sync
       ;;
     vault)
-      print_banner 'Secret environment variables from Vault (optional)'
-      add_secret_envs_from_vault
-      setup_rclone
-      setup_storagebox_media_mount
+      if ! is_interactive; then
+        echo "Error: section 'vault' requires an interactive terminal." >&2
+        return 1
+      fi
+      require_rclone_template || return 1
+      setup_desktop_secrets
       ;;
     desktop-assets)
       configure_stow_apply
@@ -1658,23 +1647,24 @@ run_selected_section() {
       ;;
     tools)
       setup_mise_desktop_tools
-      print_banner 'Refreshing static shell completions'
-      "$BASE_DIR/bin/update-shell-completions"
+      refresh_shell_completions
       ;;
     neovim)
       setup_neovim standalone || return $?
       if is_desktop; then
-        print_banner 'Refreshing static shell completions'
-        "$BASE_DIR/bin/update-shell-completions" || return $?
+        refresh_shell_completions || return $?
       fi
       ;;
     ai)
+      if [[ ! -d "$HOME_DIR/.agents/commands" || ! -d "$HOME_DIR/.agents/skills" ]]; then
+        echo 'Error: shared agent commands or skills are missing; set up the private section first.' >&2
+        return 1
+      fi
       configure_stow_apply
       setup_ai
       ;;
     completions)
-      print_banner 'Refreshing static shell completions'
-      "$BASE_DIR/bin/update-shell-completions"
+      refresh_shell_completions
       ;;
     shell)
       require_local_file_path "$HOME_DIR/.zshrc.d/editor.zsh" || return 1
@@ -1690,9 +1680,7 @@ run_selected_section() {
           return 1
         fi
       done
-      setup_terminal_emulator
-      setup_kde_terminal_shortcut
-      setup_user_systemd_units
+      setup_desktop_session
       ;;
   esac
 }
@@ -1713,27 +1701,14 @@ run_installation() {
   if is_desktop && is_interactive; then
     require_rclone_template || return 1
   fi
-  prepare_stow_targets
-  migrate_retired_managed_links
+  setup_base_dotfiles
 
-  print_banner "Linking dotfiles into $HOME_DIR"
-  stow_base_dotfiles
-
-  # Interactive prompts first (before long-running tasks like font cache)
   if is_desktop; then
-    print_banner "Secret environment variables from Vault (optional)"
-    add_secret_envs_from_vault
-    setup_rclone
-    setup_storagebox_media_mount
-  fi
-
-  # Link private files before configuring desktop services.
-  if is_desktop; then
+    # Prompt before long-running work such as refreshing the font cache.
+    setup_desktop_secrets
     setup_flatpak
     link_private_dotfiles
-
     setup_desktop_assets
-
   fi
 
   configure_git_conflict_style
@@ -1752,15 +1727,11 @@ run_installation() {
     setup_ai
   fi
 
-  print_banner "Refreshing static shell completions"
-  "$BASE_DIR/bin/update-shell-completions"
-
+  refresh_shell_completions
   setup_editor
 
   if is_desktop; then
-    setup_terminal_emulator
-    setup_kde_terminal_shortcut
-    setup_user_systemd_units
+    setup_desktop_session
   fi
 
   print_banner "Installation complete."

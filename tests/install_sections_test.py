@@ -390,12 +390,29 @@ setup_herdr() { return 0 }
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertFalse(target.exists())
 
-    def test_failed_profile_script_is_not_accepted(self):
+    def test_invalid_saved_profile_stops_before_setup(self):
         self.profile("desktop")
-        (self.home / ".zshrc.d/profile.zsh").write_text('export DOTFILES_PROFILE=desktop\nfalse\n')
-        result = self.run_install("--section", "vault")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("profile", result.stderr)
+        path = self.home / ".zshrc.d/profile.zsh"
+        repo = self.make_fixture('require_zsh_login_shell() { return 42 }')
+        for content in ('false\nexport DOTFILES_PROFILE=desktop\n',
+                        'export DOTFILES_PROFILE=desktop\nfalse\n',
+                        'export DOTFILES_PROFILE="desktop\n"\n'):
+            for args in ((), ("--section", "profile"), ("--section", "vault")):
+                with self.subTest(content=content, args=args):
+                    path.write_text(content)
+                    result = subprocess.run(["zsh", str(repo / "install"), *args], env=self.env,
+                                            stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("profile", result.stderr)
+                    self.assertEqual(path.read_text(), content)
+
+    def test_explicit_profile_repairs_invalid_saved_value(self):
+        self.profile("desktop\n")
+        self.env["DOTFILES_PROFILE"] = "desktop"
+        result = self.run_install("--section", "profile")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / ".zshrc.d/profile.zsh").read_text(),
+                         'export DOTFILES_PROFILE="desktop"\n')
 
     def test_missing_section_prerequisites_fail_before_changes(self):
         self.profile("desktop")
