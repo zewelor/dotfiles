@@ -11,7 +11,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DESKTOP = ("private", "sheprd", "vault", "desktop-assets", "tools", "ai", "desktop")
+DESKTOP = ("private", "sheprd", "vault", "desktop-assets", "appimage-sources", "tools", "ai", "desktop")
 ALL_SECTIONS = ("profile", "base", *DESKTOP, "neovim", "completions", "shell")
 
 
@@ -76,10 +76,10 @@ class InstallSectionsTest(unittest.TestCase):
                 self.assertTrue(result.stderr)
                 self.assertEqual(list(self.home.iterdir()), [])
 
-    def run_desktop_assets(self, flatpak_state, installed=(), cpu="x86_64"):
+    def run_flatpak_section(self, section, flatpak_state, installed=(), cpu="x86_64"):
         self.profile("desktop")
         repo = self.make_fixture('''
-configure_stow_apply() { return 0 }
+configure_stow_apply() { touch "$HOME/stow" }
 CPUTYPE="$TEST_CPU"
 has() {
   case "$1" in
@@ -99,6 +99,7 @@ flatpak() {
       if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == gear-only ]]; then print -r -- it.mijorus.gearlever; fi
       if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == sane-only ]]; then print -r -- io.github.AllanChain.sane-break; fi ;;
     "run it.mijorus.gearlever --list-installed --json")
+      touch "$HOME/inventory"
       if [[ "$TEST_FLATPAK" == inventory-error ]]; then return 44; fi
       print -r -- "$TEST_INVENTORY" ;;
     "run it.mijorus.gearlever --set-update-source "*)
@@ -116,13 +117,13 @@ sudo() {
 }
 ''')
         (repo / "prv/.var/app/org.fixture.App").mkdir(parents=True, exist_ok=True)
-        return subprocess.run(["zsh", str(repo / "install"), "--section", "desktop-assets"],
+        return subprocess.run(["zsh", str(repo / "install"), "--section", section],
                               env={**self.env, "TEST_FLATPAK": flatpak_state, "TEST_CPU": cpu,
                                    "TEST_INVENTORY": json.dumps({"schema_version": 1, "installed": installed})},
                               cwd=self.home, text=True, capture_output=True, timeout=10)
 
     def test_desktop_assets_reports_permissions_on_first_flatpak_install(self):
-        result = self.run_desktop_assets("missing")
+        result = self.run_flatpak_section("desktop-assets", "missing")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         commands = (self.home / "commands").read_text().splitlines()
         self.assertEqual(commands[0], "apt-get install -y flatpak")
@@ -134,7 +135,7 @@ sudo() {
         for state, missing in (("gear-only", "io.github.AllanChain.sane-break"),
                                ("sane-only", "it.mijorus.gearlever")):
             with self.subTest(state=state):
-                result = self.run_desktop_assets(state)
+                result = self.run_flatpak_section("desktop-assets", state)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 commands = self.home / "commands"
                 self.assertEqual(commands.read_text().splitlines()[-1],
@@ -142,26 +143,33 @@ sudo() {
                 commands.unlink()
 
     def test_desktop_assets_reuses_installed_flatpaks(self):
-        result = self.run_desktop_assets("installed")
+        result = self.run_flatpak_section("desktop-assets", "installed")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.home / "commands").exists())
         self.assertFalse((self.home / "sources").exists())
+        self.assertFalse((self.home / "inventory").exists())
 
+    def test_appimage_sources_skips_unintegrated_apps_without_installing_or_stowing(self):
+        result = self.run_flatpak_section("appimage-sources", "gear-only")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Skipping Buddy for OpenTodo: not integrated", result.stdout)
         self.assertIn("Skipping Music Assistant: not integrated", result.stdout)
+        for marker in ("sources", "commands", "stow"):
+            self.assertFalse((self.home / marker).exists())
 
-    def test_desktop_assets_requires_jq_before_installing_flatpak(self):
-        for cpu in ("x86_64", "aarch64"):
-            with self.subTest(cpu=cpu):
-                result = self.run_desktop_assets("missing-jq", cpu=cpu)
+    def test_appimage_sources_requires_dependencies_before_reading_inventory(self):
+        for state, hint in (("missing-jq", "make base"), ("missing", "make install-desktop-assets")):
+            with self.subTest(state=state):
+                result = self.run_flatpak_section("appimage-sources", state)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("jq", result.stderr)
+                self.assertIn(hint, result.stderr)
+                self.assertFalse((self.home / "inventory").exists())
                 self.assertFalse((self.home / "commands").exists())
 
-    def test_desktop_assets_sets_only_music_assistant_source_on_arm(self):
+    def test_appimage_sources_sets_only_music_assistant_source_on_arm(self):
         for cpu in ("aarch64", "arm64"):
             with self.subTest(cpu=cpu):
-                result = self.run_desktop_assets("installed", [
+                result = self.run_flatpak_section("appimage-sources", "installed", [
                     {"desktop_id": "buddy_for_opentodo.desktop", "path": "/Buddy.appimage"},
                     {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage"},
                 ], cpu=cpu)
@@ -174,16 +182,16 @@ sudo() {
                 ])
                 (self.home / "sources").unlink()
 
-    def test_desktop_assets_skips_sources_on_unsupported_cpu(self):
-        result = self.run_desktop_assets("missing-jq", cpu="riscv64")
+    def test_appimage_sources_skips_sources_on_unsupported_cpu(self):
+        result = self.run_flatpak_section("appimage-sources", "missing-jq", cpu="riscv64")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Skipping AppImage update sources", result.stdout)
         self.assertIn("riscv64", result.stdout)
-        self.assertIn("org.fixture.App", result.stdout)
+        self.assertFalse((self.home / "inventory").exists())
         self.assertFalse((self.home / "sources").exists())
 
-    def test_desktop_assets_sets_sources_for_integrated_apps_only(self):
-        result = self.run_desktop_assets("installed", [
+    def test_appimage_sources_sets_sources_for_integrated_apps_only(self):
+        result = self.run_flatpak_section("appimage-sources", "installed", [
             {"desktop_id": "buddy_for_opentodo.desktop", "path": "/My Apps/Buddy.appimage", "manager": None},
             {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage", "manager": "GithubUpdater"},
             {"desktop_id": "other.desktop", "path": "/other.appimage", "manager": None},
@@ -196,26 +204,26 @@ sudo() {
             "repo_filename=Music.Assistant_*_amd64.AppImage", "allow_prereleases=false",
         ])
 
-    def test_desktop_assets_propagates_gearlever_inventory_failure(self):
-        result = self.run_desktop_assets("inventory-error")
+    def test_appimage_sources_propagates_gearlever_inventory_failure(self):
+        result = self.run_flatpak_section("appimage-sources", "inventory-error")
         self.assertEqual(result.returncode, 44, result.stdout + result.stderr)
         self.assertFalse((self.home / "sources").exists())
 
-    def test_desktop_assets_propagates_gearlever_source_failure(self):
-        result = self.run_desktop_assets("source-error", [
+    def test_appimage_sources_propagates_gearlever_source_failure(self):
+        result = self.run_flatpak_section("appimage-sources", "source-error", [
             {"desktop_id": "music_assistant.desktop", "path": "/Music.appimage"},
         ])
         self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
         self.assertEqual((self.home / "sources").read_text().splitlines()[0], "/Music.appimage")
 
     def test_desktop_assets_stops_on_flatpak_lookup_error(self):
-        result = self.run_desktop_assets("broken")
+        result = self.run_flatpak_section("desktop-assets", "broken")
         self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
         self.assertIn("Cannot read installed apps", result.stderr)
         self.assertFalse((self.home / "commands").exists())
 
     def test_desktop_assets_reports_gearlever_install_failure(self):
-        result = self.run_desktop_assets("install-error")
+        result = self.run_flatpak_section("desktop-assets", "install-error")
         self.assertEqual(result.returncode, 43, result.stdout + result.stderr)
         self.assertIn("flathub it.mijorus.gearlever", (self.home / "commands").read_text())
 
@@ -453,7 +461,12 @@ stow_base_dotfiles() { print base >> "$HOME_DIR/order" }
 add_secret_envs_from_vault() { return 0 }
 setup_rclone() { return 0 }
 setup_storagebox_media_mount() { return 0 }
-setup_flatpak() { print flatpak >> "$HOME_DIR/order" }
+sudo() { return 94 }
+flatpak() {
+  [[ "$*" == "list --app --columns=application" ]] || return 93
+  print flatpak >> "$HOME_DIR/order"
+  print -l it.mijorus.gearlever io.github.AllanChain.sane-break
+}
 install_with_stow() { return 0 }
 setup_herdr() { return 0 }
 setup_desktop_assets() { return 0 }
@@ -467,7 +480,7 @@ setup_vim() { print vim >> "$HOME_DIR/order" }
 setup_terminal_emulator() { print terminal >> "$HOME_DIR/order" }
 setup_kde_terminal_shortcut() { print kde >> "$HOME_DIR/order" }
 setup_user_systemd_units() { print units >> "$HOME_DIR/order" }
-has() { [[ "$1" == vim || ( "$1" == nvim && "$TEST_NVIM_VERSION" != missing ) ]] }
+has() { [[ "$1" == flatpak || "$1" == vim || ( "$1" == nvim && "$TEST_NVIM_VERSION" != missing ) ]] }
 nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$TEST_NVIM_VERSION" }
 ''')
         helper = repo / "bin/maintain-neovim"
@@ -1387,6 +1400,7 @@ mkdir() {
         (repo / "install-vault").touch()
         for target, message in (("install-vault", "no saved profile"),
                                 ("install-desktop-assets", "no saved profile"),
+                                ("install-appimage-sources", "no saved profile"),
                                 ("install-unknown", "unknown section"),
                                 ("install-bad'$(touch pwn)", "unknown section")):
             with self.subTest(target=target):

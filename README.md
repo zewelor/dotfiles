@@ -69,16 +69,18 @@ Desktop setup reuses existing user or system installations of Gear Lever and
 Sane Break. It installs missing apps system-wide from Flathub, installing
 Flatpak via APT if needed.
 
-Each full desktop installation or run of `make install-desktop-assets`
-replaces custom update sources for supported AppImages with stable GitHub
-releases. Configure other apps manually in Gear Lever.
+Full desktop installs and `make install-desktop-assets` leave AppImage
+update sources unchanged. To integrate an AppImage and configure updates,
+run these commands from the repository root in a new Zsh session.
 
-To add an AppImage, run these commands from the repository root in a new
-Zsh session.
+**Warning:** The second command replaces custom update sources with stable
+GitHub releases for **all** supported AppImages already integrated in Gear
+Lever on this machine. Skip it to keep your own sources. Configure other
+apps manually in Gear Lever.
 
 ```zsh
 gearlever --integrate /path/to/app.AppImage
-make install-desktop-assets
+make install-appimage-sources
 ```
 
 ## Updates and checks

@@ -22,6 +22,7 @@ FONT_INSTALLER="$BASE_DIR/install-font"
 
 # Common paths and URLs.
 VAULT_URL="https://vault.8567153.xyz/v1/shell_envs/data"
+GEAR_LEVER_ID=it.mijorus.gearlever
 RCLONE_TEMPLATE="$BASE_DIR/prv/.config/rclone/rclone.conf.template"
 # Never let a caller-exported Vault token cross child-process boundaries.
 typeset -g +x VAULT_TOKEN
@@ -1311,23 +1312,14 @@ save_profile() {
 
 setup_flatpak() {
   print_banner "Setting up Gear Lever and Sane Break"
-  local arch=""
-  case "$CPUTYPE" in
-    x86_64) arch=amd64 ;;
-    aarch64|arm64) arch=aarch64 ;;
-  esac
-  if [[ -n "$arch" ]] && ! has jq; then
-    echo "Error: jq is required to read the Gear Lever inventory. Run make base first." >&2
-    return 1
-  fi
   if ! has flatpak; then
     sudo apt-get install -y flatpak
   fi
 
-  local gearlever=it.mijorus.gearlever app_id
+  local app_id
   local -a apps missing=()
   apps=("${(@f)$(flatpak list --app --columns=application)}") || return $?
-  for app_id in "$gearlever" io.github.AllanChain.sane-break; do
+  for app_id in "$GEAR_LEVER_ID" io.github.AllanChain.sane-break; do
     if (( ! ${apps[(Ie)$app_id]} )); then
       missing+=("$app_id")
     fi
@@ -1336,24 +1328,36 @@ setup_flatpak() {
     sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     sudo flatpak install --system --noninteractive -y flathub "${missing[@]}"
   fi
-  if [[ -n "$arch" ]]; then
-    configure_appimage_sources "$gearlever" "$arch"
-  else
-    echo "Skipping AppImage update sources: unsupported architecture $CPUTYPE."
-  fi
   print_flatpak_manual_instructions
 }
 
 configure_appimage_sources() {
-  local app_id="$1" arch="$2"
+  print_banner "Configuring AppImage update sources"
+  local arch
+  case "$CPUTYPE" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=aarch64 ;;
+    *)
+      echo "Skipping AppImage update sources: unsupported architecture $CPUTYPE."
+      return 0
+      ;;
+  esac
+  if ! has jq; then
+    echo "Error: jq is required to read the Gear Lever inventory. Run make base first." >&2
+    return 1
+  fi
+  if ! has flatpak; then
+    echo "Error: Flatpak and Gear Lever are required. Run make install-desktop-assets first." >&2
+    return 1
+  fi
+
   local -a sources=(
     # Desktop ID, GitHub repository, filename prefix, supported architectures
     buddy_for_opentodo.desktop OpenTodoApp/buddy-for-opentodo Buddy.for.OpenTodo amd64
     music_assistant.desktop music-assistant/desktop-app Music.Assistant "amd64 aarch64"
   )
   local inventory desktop_id repo prefix architectures name appimage
-  print_banner "Configuring AppImage update sources"
-  inventory=$(flatpak run "$app_id" --list-installed --json)
+  inventory=$(flatpak run "$GEAR_LEVER_ID" --list-installed --json)
   for desktop_id repo prefix architectures in "${sources[@]}"; do
     name="${prefix//./ }"
     if [[ " $architectures " != *" $arch "* ]]; then
@@ -1366,7 +1370,7 @@ configure_appimage_sources() {
       continue
     fi
     echo "Configuring $name: stable GitHub releases ($arch)."
-    flatpak run "$app_id" --set-update-source "$appimage" --manager GithubUpdater \
+    flatpak run "$GEAR_LEVER_ID" --set-update-source "$appimage" --manager GithubUpdater \
       "repo=$repo" "repo_filename=${prefix}_*_${arch}.AppImage" allow_prereleases=false
   done
 }
@@ -1531,7 +1535,8 @@ INSTALL_SECTIONS=(
   'private|desktop|Set up the private submodule, overrides, Herdr, and Sheprd'
   'sheprd|desktop|Explicitly sync shared Sheprd settings from the private configuration'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
-  'desktop-assets|desktop|Install Gear Lever and Sane Break, configure AppImage updates with jq on x86_64 and ARM64, show Flatpak instructions and stow scripts and fonts'
+  'desktop-assets|desktop|Install Gear Lever and Sane Break, show Flatpak instructions and stow scripts and fonts'
+  'appimage-sources|desktop|Replace update sources for supported AppImages integrated in Gear Lever (explicit only, requires Flatpak and jq on x86_64 or ARM64)'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'
   'ai|desktop|Configure AI clients and install missing Codex and Antigravity plugins'
@@ -1546,7 +1551,7 @@ install_help() {
   local -a parts
   for entry in "${INSTALL_SECTIONS[@]}"; do
     parts=("${(@s:|:)entry}")
-    printf '  make install-%-14s %-8s %s\n' "$parts[1]" "$parts[2]" "$parts[3]"
+    printf '  make install-%-16s %-8s %s\n' "$parts[1]" "$parts[2]" "$parts[3]"
   done
   printf '\nWithout arguments, run the full installation. Sections require a saved profile.\n'
   printf 'Stow sections require confirmation; private requires base, desktop requires private units, and ai requires private agent resources.\n'
@@ -1654,6 +1659,9 @@ run_selected_section() {
       configure_stow_apply
       setup_flatpak
       setup_desktop_assets
+      ;;
+    appimage-sources)
+      configure_appimage_sources
       ;;
     tools)
       setup_mise_desktop_tools
