@@ -1316,17 +1316,13 @@ setup_flatpak() {
     sudo apt-get install -y flatpak
   fi
 
-  local app_id
-  local -a apps missing=()
-  apps=("${(@f)$(flatpak list --app --columns=application)}") || return $?
-  for app_id in "$GEAR_LEVER_ID" io.github.AllanChain.sane-break; do
-    if (( ! ${apps[(Ie)$app_id]} )); then
-      missing+=("$app_id")
-    fi
-  done
+  # Count both scopes so existing system apps don't get a second copy.
+  local -a required=("$GEAR_LEVER_ID" io.github.AllanChain.sane-break) installed missing
+  installed=("${(@f)$(flatpak list --app --columns=application)}") || return $?
+  missing=(${required:|installed})
   if (( ${#missing} )); then
-    sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    sudo flatpak install --system --noninteractive -y flathub "${missing[@]}"
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak install --user --noninteractive -y flathub "${missing[@]}"
   fi
   print_flatpak_manual_instructions
 }
@@ -1535,7 +1531,7 @@ INSTALL_SECTIONS=(
   'private|desktop|Set up the private submodule, overrides, Herdr, and Sheprd'
   'sheprd|desktop|Explicitly sync shared Sheprd settings from the private configuration'
   'vault|desktop|Configure environment secrets, rclone, and Storage Box'
-  'desktop-assets|desktop|Install Gear Lever and Sane Break, show Flatpak instructions and stow scripts and fonts'
+  'desktop-assets|desktop|Install missing Gear Lever and Sane Break apps for this user, show Flatpak instructions and stow scripts and fonts'
   'appimage-sources|desktop|Replace update sources for supported AppImages integrated in Gear Lever (explicit only, requires Flatpak and jq on x86_64 or ARM64)'
   'tools|desktop|Install desktop tools with mise'
   'neovim|both|Prepare profile-specific Neovim plugins (desktop also installs tools)'

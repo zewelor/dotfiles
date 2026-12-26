@@ -98,6 +98,11 @@ flatpak() {
       print -r -- it.mijorus.gearlever.extra
       if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == gear-only ]]; then print -r -- it.mijorus.gearlever; fi
       if [[ "$TEST_FLATPAK" == installed || "$TEST_FLATPAK" == sane-only ]]; then print -r -- io.github.AllanChain.sane-break; fi ;;
+    "remote-add --user --if-not-exists flathub "*)
+      print -r -- "flatpak $*" >> "$HOME/commands" ;;
+    "install --user --noninteractive -y flathub "*)
+      print -r -- "flatpak $*" >> "$HOME/commands"
+      if [[ "$TEST_FLATPAK" == install-error ]]; then return 43; fi ;;
     "run it.mijorus.gearlever --list-installed --json")
       touch "$HOME/inventory"
       if [[ "$TEST_FLATPAK" == inventory-error ]]; then return 44; fi
@@ -111,9 +116,9 @@ flatpak() {
   esac
 }
 sudo() {
+  [[ "$*" == "apt-get install -y flatpak" ]] || return 91
   print -r -- "$*" >> "$HOME/commands"
-  if [[ "$*" == "apt-get install -y flatpak" ]]; then TEST_FLATPAK=ready; fi
-  if [[ "$1 $2" == "flatpak install" && "$TEST_FLATPAK" == install-error ]]; then return 43; fi
+  TEST_FLATPAK=ready
 }
 ''')
         (repo / "prv/.var/app/org.fixture.App").mkdir(parents=True, exist_ok=True)
@@ -127,7 +132,9 @@ sudo() {
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         commands = (self.home / "commands").read_text().splitlines()
         self.assertEqual(commands[0], "apt-get install -y flatpak")
-        self.assertIn("flathub it.mijorus.gearlever io.github.AllanChain.sane-break", commands[-1])
+        self.assertIn("flatpak remote-add --user --if-not-exists flathub ", commands[1])
+        self.assertEqual(commands[-1], "flatpak install --user --noninteractive -y flathub "
+                                       "it.mijorus.gearlever io.github.AllanChain.sane-break")
         self.assertIn("flatpak override --user --filesystem=", result.stdout)
         self.assertIn("org.fixture.App", result.stdout)
 
@@ -139,7 +146,7 @@ sudo() {
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 commands = self.home / "commands"
                 self.assertEqual(commands.read_text().splitlines()[-1],
-                                 f"flatpak install --system --noninteractive -y flathub {missing}")
+                                 f"flatpak install --user --noninteractive -y flathub {missing}")
                 commands.unlink()
 
     def test_desktop_assets_reuses_installed_flatpaks(self):

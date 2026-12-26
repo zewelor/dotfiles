@@ -66,8 +66,8 @@ Stow stops on conflicts and leaves existing files in place.
 ### Desktop AppImages
 
 Desktop setup reuses existing user or system installations of Gear Lever and
-Sane Break. It installs missing apps system-wide from Flathub, installing
-Flatpak via APT if needed.
+Sane Break. It adds Flathub and installs missing apps for the current user.
+Only installing Flatpak itself via APT requires sudo.
 
 Full desktop installs and `make install-desktop-assets` leave AppImage
 update sources unchanged. To integrate an AppImage and configure updates,
