@@ -189,6 +189,16 @@ and reading existing Codex settings needs system Python 3.11+. If the catalog is
 stale, run `codex plugin marketplace upgrade zewelor` and retry. To update an
 Antigravity plugin, run `agy plugin install` with its GitHub folder URL.
 
+`make install-ai` links the entire [Codex rules directory](.codex/rules).
+If `~/.codex/rules` or `$CODEX_HOME/rules` is an existing real directory,
+move it aside first. Review any saved approvals before restoring them to
+`rules/default.rules`. Git ignores this file, but all Codex homes linked to
+the same checkout share its approvals.
+
+Restart Codex after installing or changing [the keyring rule](.codex/rules/keyctl.rules).
+It blocks direct `keyctl pipe`, `keyctl print` and `keyctl read` requests outside
+the sandbox.
+
 - `codex` keeps the working directory. By default it uses a private temporary
   directory under `/var/tmp` and tries to remove it on exit. If the filesystem
   is RAM-backed or unrecognized, set `TMPDIR` explicitly to choose another

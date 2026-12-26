@@ -782,6 +782,9 @@ setup_antigravity_cli() { return 0 }
         shared = repo / ".codex/AGENTS.md"
         shared.parent.mkdir()
         shared.write_text("shared instructions\n")
+        rule = repo / ".codex/rules/keyctl.rules"
+        rule.parent.mkdir()
+        shutil.copy(ROOT / ".codex/rules/keyctl.rules", rule)
         alternate = repo / "alternate-codex"
         alternate.mkdir()
         binary = self.home / ".local/bin/codex"
@@ -802,17 +805,22 @@ case "$*" in
 esac
 ''')
         binary.chmod(0o755)
-        conflicting_rules = alternate / "AGENTS.md"
-        conflicting_rules.write_text("My local rules\n")
-        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
-                                env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": str(alternate),
-                                     "DOTFILES_STOW_CONFIRM_APPLY": "1"},
-                                capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("AGENTS.md", result.stderr)
-        self.assertFalse((self.home / ".codex").exists())
-        self.assertFalse((self.home / "codex-profile").exists())
-        conflicting_rules.unlink()
+        for name in ("AGENTS.md", "rules/default.rules"):
+            with self.subTest(conflict=name):
+                local_file = alternate / name
+                local_file.parent.mkdir(exist_ok=True)
+                local_file.write_text("My local rules\n")
+                result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"], cwd=repo,
+                                        env={**self.env, "PATH": "/usr/bin:/bin", "CODEX_HOME": str(alternate),
+                                             "DOTFILES_STOW_CONFIRM_APPLY": "1"},
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                conflict = Path(name).parts[0]
+                self.assertIn(conflict, result.stderr)
+                self.assertEqual(local_file.read_text(), "My local rules\n")
+                self.assertFalse((self.home / ".codex").exists())
+                self.assertFalse((self.home / "codex-profile").exists())
+                (alternate / conflict).rename(self.home / conflict)
 
         blocked_parent = self.home / "not-a-directory"
         blocked_parent.write_text("Keep this file\n")
@@ -838,6 +846,10 @@ esac
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual((self.home / "codex-profile").read_text().strip(), str(profile))
                 self.assertEqual((profile / "AGENTS.md").resolve(strict=True), shared)
+                for home in (profile, self.home / ".codex"):
+                    rules = home / "rules"
+                    self.assertTrue(rules.is_symlink())
+                    self.assertEqual((rules / rule.name).resolve(strict=True), rule)
         self.assertEqual((self.home / ".codex/AGENTS.md").resolve(strict=True), shared)
 
         managed = self.home / "managed-bin"

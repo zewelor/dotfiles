@@ -1,0 +1,19 @@
+# Keep credential payloads out of Codex command output.
+prefix_rule(
+    pattern = [
+        ["keyctl", "/usr/bin/keyctl", "/bin/keyctl"],
+        ["pipe", "print", "read"],
+    ],
+    decision = "forbidden",
+    justification = "Key payloads can contain credentials. Use the project's authenticated runner or inspect metadata only.",
+    match = [
+        "keyctl pipe 123",
+        "/usr/bin/keyctl print 123",
+        "/bin/keyctl read 123",
+    ],
+    not_match = [
+        "keyctl list @u",
+        "keyctl describe 123",
+        "just tofu_plan vault",
+    ],
+)
