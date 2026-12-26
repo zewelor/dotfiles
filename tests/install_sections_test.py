@@ -485,7 +485,6 @@ install_with_stow() { return 0 }
 setup_herdr() { return 0 }
 setup_desktop_assets() { return 0 }
 configure_git_conflict_style() { return 0 }
-setup_mise_desktop_tools() { print mise >> "$HOME_DIR/order" }
 setup_codex() { print codex >> "$HOME_DIR/order" }
 setup_opencode() { print opencode >> "$HOME_DIR/order" }
 setup_antigravity_cli() { print agy >> "$HOME_DIR/order" }
@@ -505,7 +504,9 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
         helper.chmod(0o755)
         mise = self.home / ".local/bin/mise"
         mise.parent.mkdir(parents=True)
-        mise.write_text('#!/bin/sh\nprintf "tools\n" >> "$HOME/order"\n')
+        (repo / ".config/mise").mkdir(parents=True)
+        (repo / ".config/mise/config.toml").write_text("[tools]\n")
+        mise.write_text('#!/bin/sh\necho "mise $*" >> "$HOME/order"\n')
         mise.chmod(0o755)
         completions = repo / "bin/update-shell-completions"
         completions.write_text('#!/bin/sh\nprintf "completions\n" >> "$HOME/order"\n')
@@ -535,8 +536,8 @@ nvim() { [[ "$TEST_NVIM_VERSION" != broken ]] || return 42; print -r -- "NVIM v$
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     later = (["codex", "opencode", "agy"] if profile == "desktop" else []) + ["completions"]
                     modern = version == "0.11.3"
-                    expected = ["base"] + (["flatpak", "mise"] if profile == "desktop" else [])
-                    expected += (["check"] + (["tools"] if profile == "desktop" else []) + ["install"] if modern else []) + later
+                    expected = ["base"] + (["flatpak", "mise install"] if profile == "desktop" else [])
+                    expected += (["check", "install"] if modern else []) + later
                     expected += ([] if modern else ["vim"]) + (["terminal", "kde", "units"] if profile == "desktop" else [])
                     self.assertEqual(stages, expected)
                     editor = editor_path.read_text()

@@ -619,7 +619,12 @@ migrate_retired_managed_links() {
   unfunction remove_retired_stow_link
 }
 
-# Function to install desktop-specific tools via mise.
+install_mise_tools() (
+  unset MISE_GLOBAL_CONFIG_FILE MISE_CEILING_PATHS
+  cd -- "$HOME_DIR" || return 1
+  "$MISE_BIN" install
+)
+
 setup_mise_desktop_tools() {
   print_banner "Setting up mise configuration..."
   local mise_config_dir="$BASE_DIR/.config/mise"
@@ -677,7 +682,7 @@ setup_mise_desktop_tools() {
     echo "GitHub CLI is unavailable or unauthenticated; GitHub API rate limits may apply."
   fi
 
-  (unset MISE_GLOBAL_CONFIG_FILE MISE_CEILING_PATHS; cd -- "$HOME_DIR" && "$MISE_BIN" install)
+  install_mise_tools
 
   path=("$HOME_DIR/.local/share/mise/shims" "$HOME_DIR/.local/bin" $path)
   typeset -U path
@@ -1473,9 +1478,10 @@ EOF
 setup_neovim() {
   print_banner 'Checking Neovim maintenance prerequisites'
   "$BASE_DIR/bin/maintain-neovim" plugins check || return $?
-  if is_desktop; then
+  # Full desktop installation has already prepared the same global tools.
+  if [[ "${1:-}" == standalone ]] && is_desktop; then
     print_banner 'Installing declared mise tools for Neovim'
-    (unset MISE_GLOBAL_CONFIG_FILE MISE_CEILING_PATHS; cd -- "$HOME_DIR" && "$MISE_BIN" install) || return $?
+    install_mise_tools || return $?
   fi
   print_banner 'Preparing Neovim plugins'
   "$BASE_DIR/bin/maintain-neovim" plugins install || return $?
@@ -1664,7 +1670,7 @@ run_selected_section() {
       "$BASE_DIR/bin/update-shell-completions"
       ;;
     neovim)
-      setup_neovim || return $?
+      setup_neovim standalone || return $?
       if is_desktop; then
         print_banner 'Refreshing static shell completions'
         "$BASE_DIR/bin/update-shell-completions" || return $?
