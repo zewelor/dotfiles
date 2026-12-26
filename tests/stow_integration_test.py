@@ -45,7 +45,6 @@ class StowIntegrationTest(unittest.TestCase):
         install_source = (ROOT / "install").read_text()
         functions = [
             "require_real_directory_path",
-            "check_stow",
             "install_with_stow",
             "prepare_private_flatpak_targets",
             "prepare_private_stow_targets",
@@ -99,6 +98,7 @@ install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
         conflict = self.home / ".config/health-check-fixture/private.toml"
         conflict.parent.mkdir(parents=True)
         conflict.write_text("operator-owned local setting\n")
+        self.private_file.with_name("another.toml").write_text("another setting\n")
 
         result = self.run_stow_install()
 
@@ -107,6 +107,7 @@ install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
         self.assertIn("private.toml", result.stderr)
         self.assertFalse(conflict.is_symlink())
         self.assertEqual(conflict.read_text(), "operator-owned local setting\n")
+        self.assertFalse(os.path.lexists(conflict.with_name("another.toml")))
         self.assertTrue((self.home / ".config/health-check-fixture/public.toml").is_symlink())
 
 

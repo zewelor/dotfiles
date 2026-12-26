@@ -290,6 +290,10 @@ setup_flatpak() { return 42 }
 
     def test_interactive_make_install_applies_links_only_after_confirmation(self):
         repo = self.make_fixture('''
+stow() {
+  print -r -- "$*" >> "$HOME_DIR/stow-calls"
+  command stow "$@"
+}
 setup_private_submodule() {
   install_with_stow -d "$BASE_DIR/stow-fixture" -t "$HOME_DIR" sample
   exit $?
@@ -328,9 +332,12 @@ setup_private_submodule() {
                     self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertIn("Profile: desktop", result.stdout)
                 self.assertEqual(target.is_symlink(), approved, result.stdout)
+                calls = self.home / "stow-calls"
                 if approved:
                     self.assertEqual(target.resolve(strict=True), source)
+                    self.assertEqual(len(calls.read_text().splitlines()), 1)
                 else:
+                    self.assertFalse(calls.exists())
                     self.assertFalse(target.exists(), result.stdout)
                 profile = "desktop" if approved else "server"
                 self.assertEqual((self.home / ".zshrc.d/profile.zsh").read_text(),
@@ -1504,11 +1511,11 @@ mkdir() {
   command mkdir "$@"
 }
 stow() {
-  command stow "$@" || return
-  if [[ "${TEST_ANTIGRAVITY_RACE:-}" == stow && "$*" == *" skills -n" ]]; then
+  if [[ "${TEST_ANTIGRAVITY_RACE:-}" == stow && "$*" == *" skills" ]]; then
     command mv -T -- "$HOME_DIR/.gemini" "$HOME_DIR/original"
     command ln -sT -- "$HOME_DIR/foreign" "$HOME_DIR/.gemini"
   fi
+  command stow "$@"
 }
 mv() {
   if [[ "${TEST_ANTIGRAVITY_RACE:-}" == rules && "${@[-2]:t}" == GEMINI.md ]]; then

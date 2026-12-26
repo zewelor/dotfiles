@@ -231,9 +231,8 @@ check_stow() {
   done
 }
 
-# Dry-run every package, then apply under the single installation-wide gate.
+# Stow checks the whole package for conflicts before applying any links.
 install_with_stow() {
-  check_stow "$@" || return $?
   [[ "$STOW_APPLY" == "true" ]] || return 1
   stow "$@"
 }
