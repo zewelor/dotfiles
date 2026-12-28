@@ -55,6 +55,22 @@ for root. The installer and shell helpers assume this location even if you set
 data, replace the link with a real directory and link only managed files.
 The same applies to desktop app directories under `~/.var/app`.
 
+Older desktop installs may have linked all of `~/.local` or `~/.local/share`
+into `prv/`. Konsole needs real directories down to `~/.local/share/konsole`
+so new profiles stay outside the checkout. If installation stops at a link:
+
+1. Use `ls -ld` and `readlink -f` on the reported path. Continue only if it
+   points to the corresponding directory in this checkout's `prv/`.
+2. Back up the target outside the checkout and the linked path. Include hidden
+   and ignored files. Move local-only data out of the checkout before retrying,
+   or Stow may link it back.
+3. Remove only the verified symlink, leave its target intact, and recreate
+   the path as a real directory. Restore local data there. Keep conflicting
+   copies of `Shell.profile` and `Catppuccin-Latte.colorscheme` in the backup
+   until you have compared them with the managed files.
+4. Retry the interrupted installer step. Run `make install-private` to link
+   the managed files if you only ran the base step.
+
 **Neovim is the exception.** The installer links the entire `~/.config/nvim`
 directory. If another file, directory or link occupies that path, follow the
 [Neovim migration guide](docs/config-directory-links.md#neovim-directory-link-migration).

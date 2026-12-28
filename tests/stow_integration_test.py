@@ -41,6 +41,11 @@ class StowIntegrationTest(unittest.TestCase):
         self.private_file = self.private / ".config/health-check-fixture/private.toml"
         self.private_file.parent.mkdir(parents=True)
         self.private_file.write_text("private override\n")
+        self.konsole = self.home / ".local/share/konsole"
+        self.konsole_source = self.private / ".local/share/konsole"
+        self.konsole_source.mkdir(parents=True)
+        for name in ("Shell.profile", "Catppuccin-Latte.colorscheme"):
+            (self.konsole_source / name).write_text("managed setting\n")
 
         install_source = (ROOT / "install").read_text()
         functions = [
@@ -93,6 +98,59 @@ install_with_stow -d "$BASE_DIR/prv" -t "$HOME_DIR" "."
                 self.assertEqual(public_target.resolve(),
                                  (self.repo / ".config/health-check-fixture/public.toml").resolve())
                 self.assertEqual(private_target.resolve(), self.private_file.resolve())
+
+    def test_konsole_profiles_stay_local_across_installs(self):
+        local = self.konsole / "Local.profile"
+        for attempt in (1, 2):
+            result = self.run_stow_install()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(self.konsole.is_symlink())
+            for source in self.konsole_source.iterdir():
+                target = self.konsole / source.name
+                self.assertTrue(target.is_symlink(), target)
+                self.assertEqual(target.resolve(), source.resolve())
+            if attempt == 1:
+                local.write_text("local profile\n")
+        self.assertEqual(local.read_text(), "local profile\n")
+        self.assertFalse((self.konsole_source / local.name).exists())
+
+    def test_konsole_upgrade_after_unfolding_local_directory(self):
+        self.home.mkdir()
+        link = self.home / ".local"
+        link.symlink_to(os.path.relpath(self.private / ".local", self.home))
+        local = self.konsole / "Local.profile"
+        local.write_text("local profile\n")
+
+        result = self.run_stow_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{link} must be a real directory", result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), (self.private / ".local").resolve())
+        self.assertEqual(local.read_text(), "local profile\n")
+
+        # Move local data out of the checkout before replacing only the link.
+        backup = self.root / "Local.profile"
+        local.rename(backup)
+        link.unlink()
+        self.konsole.mkdir(parents=True)
+        backup.rename(local)
+
+        result = self.run_stow_install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(local.read_text(), "local profile\n")
+        self.assertFalse((self.konsole_source / local.name).exists())
+        self.assertTrue((self.konsole / "Shell.profile").is_symlink())
+
+    def test_konsole_preserves_existing_profile(self):
+        self.konsole.mkdir(parents=True)
+        profile = self.konsole / "Shell.profile"
+        profile.write_text("local profile\n")
+        result = self.run_stow_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Shell.profile", result.stderr)
+        self.assertFalse(profile.is_symlink())
+        self.assertEqual(profile.read_text(), "local profile\n")
+        self.assertFalse(os.path.lexists(self.konsole / "Catppuccin-Latte.colorscheme"))
 
     def test_local_private_conflict_is_preserved(self):
         conflict = self.home / ".config/health-check-fixture/private.toml"
