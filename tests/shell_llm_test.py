@@ -15,6 +15,35 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AiWorkspaceTests(unittest.TestCase):
+    def test_cdxtmp_defaults_to_var_tmp_and_keeps_workspace_after_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            client = base / "codex"
+            client.write_text('#!/bin/sh\nprintenv TMPDIR\ntouch artifact.txt\n')
+            client.chmod(0o755)
+            stat = base / "stat"
+            stat.write_text("#!/bin/sh\necho btrfs\n")
+            stat.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:{os.defpath}", TEST_ROOT=tmp)
+            env.pop("TMPDIR", None)
+            result = subprocess.run(
+                ["/usr/bin/zsh", "-f", "-c", '''
+source "$1/.zsh/helpers.zsh"
+source "$1/.zsh/_after_local/ai-clients.zsh"
+mktemp() {
+  [[ "$2" == /var/tmp/* ]] || return 99
+  command mktemp -d "$TEST_ROOT/${2:t}"
+}
+cdxtmp || exit 1
+print -r -- "$PWD"
+''', "test", str(ROOT)], cwd=tmp, env=env, text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            scratch, workspace = map(Path, result.stdout.splitlines())
+            self.assertEqual(workspace.parent, base)
+            self.assertTrue((workspace / "artifact.txt").is_file())
+            self.assertFalse(scratch.exists())
+
     def test_workspace_creation_failure_does_not_start_codex(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(
@@ -321,7 +350,12 @@ gsum -y
 
 
 class ShellAiAvailabilityTests(unittest.TestCase):
-    def test_plain_codex_checks_and_cleans_its_default_temp_directory(self):
+    def test_clients_check_and_clean_their_default_temp_directory(self):
+        for client in ("codex", "agy", "codexgo"):
+            self.check_client_tmpdir(client)
+
+    def check_client_tmpdir(self, client):
+        binary = "codex" if client == "codexgo" else client
         for override, exit_code, fs_type in (
             (False, 0, "btrfs"),
             (False, 23, "btrfs"),
@@ -332,25 +366,27 @@ class ShellAiAvailabilityTests(unittest.TestCase):
             (False, 0, "error"),
             (False, 0, "UNKNOWN (0x0)"),
         ):
-            with self.subTest(override=override, exit_code=exit_code, fs_type=fs_type), \
+            with self.subTest(client=client, override=override, exit_code=exit_code, fs_type=fs_type), \
                     tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
                 workspace = base / "repo"
                 workspace.mkdir()
-                codex = base / "codex"
-                codex.write_text('''#!/bin/sh
+                executable = base / binary
+                executable.write_text('''#!/bin/sh
 set -e
+[ "$CODEX_HOME" = "$EXPECTED_HOME" ] || exit 98
+[ -n "$TMPDIR" ] || exit 96
 printf '%s\\n' "$PWD" "$TMPDIR" "$(stat -c %a -- "$TMPDIR")" "$@"
 touch -- "$TMPDIR/artifact"
 exit "$TEST_EXIT_CODE"
 ''')
-                codex.chmod(0o755)
+                executable.chmod(0o755)
                 stat = base / "stat"
                 stat.write_text('''#!/bin/sh
 if [ "$1" = -f ]; then
     for target do :; done
     case "$target" in
-        "$PWD"/codex.*) ;;
+        "$PWD"/"$TEST_BINARY".*) ;;
         *) exit 99 ;;
     esac
     [ "$TEST_FS_TYPE" != error ] || exit 1
@@ -361,7 +397,9 @@ fi
 ''')
                 stat.chmod(0o755)
                 env = dict(os.environ, PATH=f"{base}:{os.defpath}", TEST_EXIT_CODE=str(exit_code),
-                           TEST_FS_TYPE=fs_type, HC_TERMINAL_ID="t1")
+                           TEST_FS_TYPE=fs_type, HC_TERMINAL_ID="t1", TEST_BINARY=binary,
+                           CODEX_HOME="original", CODEX_GO_HOME=str(base / "go home"),
+                           EXPECTED_HOME=str(base / "go home") if client == "codexgo" else "original")
                 env.pop("TMPDIR", None)
                 if override:
                     custom = base / "custom temp"
@@ -376,16 +414,20 @@ mktemp() {
   command mktemp -d "$PWD/${2:t}"
 }
 source "$1/.zsh/_after_local/ai-clients.zsh"
-codex 'prompt with spaces' --model fixture
-''', "test", str(ROOT)],
+before="${TMPDIR-unset}"
+"$2" 'prompt with spaces' --model fixture
+result=$?
+[[ "${TMPDIR-unset}" == "$before" && "$CODEX_HOME" == original ]] || exit 97
+exit "$result"
+''', "test", str(ROOT), client],
                     cwd=workspace, env=env, text=True, capture_output=True,
                 )
                 if not override and fs_type != "btrfs":
-                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertEqual(result.stdout, "")
                     self.assertEqual(list(workspace.iterdir()), [])
                     if fs_type in ("error", "UNKNOWN (0x0)"):
-                        self.assertIn("Could not determine filesystem for Codex TMPDIR", result.stderr)
+                        self.assertIn(f"could not determine filesystem for {binary} tmpdir", result.stderr.lower())
                     else:
                         self.assertIn(f"RAM-backed filesystem ({fs_type})", result.stderr)
                     continue
@@ -493,11 +535,13 @@ source "$1/.zsh/helpers.zsh"
 zpcompdef() { :; }
 codex() { :; }
 opencode() { :; }
+alias agy='local-agy'
 alias oc='local-opencode'
 alias codexrl='local-codex-resume'
 alias cdxtmp='local-codex-tmp'
 codexgo() { print -r -- 'local codexgo'; }
 source "$1/.zsh/_after_local/ai-clients.zsh"
+[[ "${aliases[agy]}" == local-agy ]] || exit 1
 [[ "${aliases[oc]}" == local-opencode && "${aliases[codexrl]}" == local-codex-resume ]] || exit 1
 [[ "${aliases[cdxtmp]}" == local-codex-tmp ]] || exit 1
 [[ "$(codexgo)" == 'local codexgo' && "${aliases[ocp]}" == 'opencode --port' ]]

@@ -10,6 +10,10 @@ project-specific labels before using them.
 
 ## Tools and workspace
 
+- In Codex and Antigravity CLI sessions, use `mktemp -d` for scratch work
+  and temporary build caches so they follow `TMPDIR`. Avoid hardcoded
+  `/tmp` paths unless the task specifically requires them. Keep deliverables
+  outside the session's temporary directory, which may be deleted on exit.
 - Use `$context7-mcp` when the user asks for current documentation or when an
   unresolved question about a library, API, CLI, or cloud service affects the
   task. Reuse available documentation and local evidence for the relevant

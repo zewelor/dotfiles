@@ -199,12 +199,13 @@ Restart Codex after installing or changing [the keyring rule](.codex/rules/keyct
 It blocks direct `keyctl pipe`, `keyctl print` and `keyctl read` requests outside
 the sandbox.
 
-- `codex` keeps the working directory. By default it uses a private temporary
-  directory under `/var/tmp` and tries to remove it on exit. If the filesystem
-  is RAM-backed or unrecognized, set `TMPDIR` explicitly to choose another
-  location you manage.
-- `cdxtmp` starts Codex in a new temporary workspace. Your shell stays there
-  after exit. Remove the workspace yourself when finished.
+- In Zsh, `codex`, `codexgo` and `agy` keep the working directory. Each uses
+  a private `TMPDIR` under `/var/tmp` by default and tries to remove it on
+  exit. If the filesystem is RAM-backed or unrecognized, set `TMPDIR`
+  explicitly to choose a location you manage.
+- `cdxtmp` starts Codex in a separate workspace under `/var/tmp` or your
+  explicit `TMPDIR`. Your shell stays there after exit. Remove the workspace
+  yourself when finished.
 
 ### Vault environment variables
 
