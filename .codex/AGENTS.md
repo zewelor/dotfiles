@@ -8,6 +8,10 @@ of `~/.codex/AGENTS.md` as the base.
 Make summaries understandable without relying on earlier messages, and explain
 project-specific labels before using them.
 
+For substantive changes, include a commit body explaining the problem and
+why this approach was chosen. Capture decisive evidence, trade-offs,
+rejected alternatives and when to reconsider, where known.
+
 ## Tools and workspace
 
 - In Codex and Antigravity CLI sessions, use `mktemp -d` for scratch work
