@@ -1059,7 +1059,6 @@ setup_antigravity_cli() (
 
 codex_disabled_plugin_ids() {
   local config="$1/config.toml"
-  [[ -e "$config" || -L "$config" ]] || return 0
   /usr/bin/python3 - "$config" <<'PY'
 import sys
 
@@ -1071,6 +1070,8 @@ except ImportError:
 try:
     with open(sys.argv[1], "rb") as config:
         plugins = tomllib.load(config).get("plugins", {})
+except FileNotFoundError:
+    sys.exit(0)
 except (OSError, tomllib.TOMLDecodeError) as error:
     sys.exit(f"Could not read Codex plugin preferences: {error}")
 for plugin_id, settings in plugins.items():
@@ -1079,21 +1080,75 @@ for plugin_id, settings in plugins.items():
 PY
 }
 
-codex_plugin_ids_to_keep() {
-  local client="$1" disabled="$2" inventory available plugin_skill plugin
+# codex mcp add cannot disable the bundled connection or set both timeouts.
+setup_sourcetap_mcp() {
+  /usr/bin/python3 - "$1/config.toml" <<'PY'
+import os
+import sys
+import tomllib
+
+def open_config(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW, 0o600)
+
+with open(sys.argv[1], "a+", encoding="utf-8", opener=open_config) as config:
+    config.seek(0)
+    original = config.read()
+    settings = tomllib.loads(original)
+    plugin = settings.get("plugins", {}).get("sourcetap@sourcetap", {})
+    if plugin.get("enabled") is False:
+        print("Skipping SourceTap MCP because the plugin is disabled.")
+        sys.exit(0)
+
+    bundled = plugin.get("mcp_servers", {}).get("sourcetap")
+    if bundled is not None and bundled.get("enabled") is not False:
+        print("Keeping the explicitly configured bundled SourceTap connection.")
+        sys.exit(0)
+    addition = ""
+    if bundled is None:
+        addition = """
+[plugins."sourcetap@sourcetap".mcp_servers.sourcetap]
+enabled = false
+"""
+    if "sourcetap" in settings.get("mcp_servers", {}):
+        print("Keeping existing SourceTap MCP configuration.")
+        if not addition:
+            sys.exit(0)
+    else:
+        addition += """
+[mcp_servers.sourcetap]
+url = "https://sourcetap.mcp.8567153.xyz/mcp"
+bearer_token_env_var = "SOURCETAP_MCP_TOKEN"
+startup_timeout_sec = 15
+tool_timeout_sec = 75
+required = false
+"""
+        print("Start Codex with SOURCETAP_MCP_TOKEN set.")
+    tomllib.loads(original + addition)
+    config.write(addition)
+
+PY
+}
+
+collect_codex_plugins() {
+  local client="$1" market="$2" inventory available plugin installed disabled
   shift 2
-  inventory=$("$client" plugin list --marketplace zewelor --available --json) || return $?
+  # Each standalone marketplace publishes one plugin under its own name.
+  if [[ "$market" != zewelor ]]; then
+    set -- "$market"
+  fi
+  inventory=$("$client" plugin list --marketplace "$market" --available --json) || return $?
   available=$(jq -r '.installed[].pluginId, .available[].pluginId' <<< "$inventory") || return $?
-  available+=$'\n'"$disabled"
-  for plugin_skill in "$@"; do
-    plugin="${plugin_skill%%/*}"
-    if ! grep -Fxq -- "$plugin@zewelor" <<< "$available"; then
-      echo "Error: Codex marketplace zewelor is missing $plugin. Run 'codex plugin marketplace upgrade zewelor' before retrying." >&2
+  available+=$'\n'"$codex_disabled"
+  for plugin in "$@"; do
+    if ! grep -Fxq -- "$plugin@$market" <<< "$available"; then
+      echo "Error: Codex marketplace $market is missing $plugin. Run 'codex plugin marketplace upgrade $market' before retrying." >&2
       return 1
     fi
   done
-  jq -r '.installed[].pluginId' <<< "$inventory" || return $?
-  print -r -- "$disabled"
+  installed=$(jq -r '.installed[].pluginId' <<< "$inventory") || return $?
+  disabled=$(jq -r '.installed[] | select(.enabled == false) | .pluginId' <<< "$inventory") || return $?
+  codex_disabled+=$'\n'"$disabled"
+  codex_keep[$market]="$installed"$'\n'"$codex_disabled"
 }
 
 setup_ai() (
@@ -1119,7 +1174,15 @@ setup_ai() (
   typeset -U path
   local REPLY codex_path agy_path
   local repo="https://github.com/zewelor/agents-skills"
-  local marketplace_source='' codex_keep='' codex_disabled='' agy_inventory='' plugin_skill plugin
+  local -a codex_only=(sourcetap hbox) missing_markets=()
+  local -A sources=(
+    zewelor "$repo.git"
+    sourcetap ssh://git@github.com/zewelor/sourcetap.git
+    hbox https://github.com/zewelor/hbox.git
+  )
+  local -A refs=(zewelor main sourcetap plugin-v0.5.0)
+  local -A codex_keep
+  local markets='{"marketplaces":[]}' market marketplace_source slug codex_disabled agy_inventory='' plugin_skill plugin
 
   resolve_optional_tool_with_mise_shims codex || return $?
   codex_path="$REPLY"
@@ -1158,19 +1221,25 @@ setup_ai() (
     codex_disabled=$(codex_disabled_plugin_ids "$codex_home") || return $?
     # Codex requires an explicit CODEX_HOME to exist before it can list plugins.
     if [[ -e "$codex_home" || -L "$codex_home" ]]; then
-      marketplace_source=$("$codex_path" plugin marketplace list --json |
-        jq -r '.marketplaces[] | select(.name == "zewelor") | .marketplaceSource.source') || return $?
+      markets=$("$codex_path" plugin marketplace list --json) || return $?
     fi
-    if [[ -n "$marketplace_source" ]]; then
+    for market in zewelor "${codex_only[@]}"; do
+      marketplace_source=$(jq -r --arg name "$market" '.marketplaces[] | select(.name == $name) | .marketplaceSource.source' <<< "$markets") || return $?
+      if [[ -z "$marketplace_source" ]]; then
+        missing_markets+=("$market")
+        continue
+      fi
+      slug="${sources[$market]#*github.com/}"
+      slug="${slug%.git}"
       case "${marketplace_source%.git}" in
-        "$repo"|ssh://git@github.com/zewelor/agents-skills|git@github.com:zewelor/agents-skills) ;;
+        "https://github.com/$slug"|"ssh://git@github.com/$slug"|"git@github.com:$slug") ;;
         *)
-          echo "Error: the zewelor marketplace has a different source. Expected $repo." >&2
+          echo "Error: the $market marketplace has a different source. Expected $sources[$market]." >&2
           return 1
           ;;
       esac
-      codex_keep=$(codex_plugin_ids_to_keep "$codex_path" "$codex_disabled" "${plugin_skills[@]}") || return $?
-    fi
+      collect_codex_plugins "$codex_path" "$market" "${plugin_skills[@]%%/*}" || return $?
+    done
   fi
   if [[ -n "$agy_path" ]]; then
     agy_inventory=$("$agy_path" plugin list --json |
@@ -1194,16 +1263,20 @@ setup_ai() (
 
   [[ -n "$codex_path$agy_path" ]] || return 0
   print_banner "Installing missing agent plugins..."
-  if [[ -n "$codex_path" && -z "$marketplace_source" ]]; then
-    "$codex_path" plugin marketplace add "${repo}.git" --ref main
+  for market in "${missing_markets[@]}"; do
+    local -a ref_args=()
+    if [[ -n "${refs[$market]:-}" ]]; then
+      ref_args=(--ref "$refs[$market]")
+    fi
+    "$codex_path" plugin marketplace add "$sources[$market]" "${ref_args[@]}" || return $?
     # Codex only lists the installed plugins after restoring their marketplace.
-    codex_keep=$(codex_plugin_ids_to_keep "$codex_path" "$codex_disabled" "${plugin_skills[@]}") || return $?
-  fi
+    collect_codex_plugins "$codex_path" "$market" "${plugin_skills[@]%%/*}" || return $?
+  done
 
   # Keep the versions and enabled state of plugins already installed.
   for plugin_skill in "${plugin_skills[@]}"; do
     plugin="${plugin_skill%%/*}"
-    if [[ -n "$codex_path" ]] && ! grep -Fxq -- "$plugin@zewelor" <<< "$codex_keep"; then
+    if [[ -n "$codex_path" ]] && ! grep -Fxq -- "$plugin@zewelor" <<< "$codex_keep[zewelor]"; then
       "$codex_path" plugin add "$plugin@zewelor"
     fi
     [[ -n "$agy_path" ]] || continue
@@ -1211,6 +1284,19 @@ setup_ai() (
       "$agy_path" plugin install "$repo/tree/main/plugins/$plugin"
     fi
   done
+  if [[ -n "$codex_path" ]]; then
+    for market in "${codex_only[@]}"; do
+      if ! grep -Fxq -- "$market@$market" <<< "$codex_keep[$market]"; then
+        "$codex_path" plugin add "$market@$market"
+      fi
+    done
+    if grep -Fxq 'sourcetap@sourcetap' <<< "$codex_disabled"; then
+      echo "Skipping SourceTap MCP because the plugin is disabled."
+    else
+      print_banner "Setting up SourceTap MCP..."
+      setup_sourcetap_mcp "$codex_home" || return $?
+    fi
+  fi
 )
 
 # Function to setup Vim autoload directories and plugins.
@@ -1546,7 +1632,7 @@ install_help() {
   printf 'Full desktop and private installs warn about missing SSH public key files.\n'
   printf 'Interactive full desktop installs and the desktop section offer autostart for local Codex conversation search and resume.\n'
   printf 'Full and private installs only initialize missing Sheprd settings files or report differences. Sheprd settings require Python 3.11+ and the Sheprd CLI.\n'
-  printf 'The ai section installs plugins for available Codex and Antigravity CLIs. Plugin setup requires jq.\n'
+  printf 'The ai section installs plugins for available Codex and Antigravity CLIs and configures SourceTap MCP for Codex. Plugin setup requires jq and system Python 3.11+.\n'
   printf 'Reading an existing Codex config requires system Python 3.11 or newer.\n'
   printf 'The vault section requires an interactive terminal. Tools also refresh completions.\n'
   printf 'Neovim requires base configuration and Neovim >= 0.11.3; desktop also requires mise and build/runtime dependencies.\n'

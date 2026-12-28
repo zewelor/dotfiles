@@ -184,9 +184,22 @@ timings or `make shell-profile` for [startup and completion measurements](docs/s
 ### Codex and Antigravity
 
 On desktop, `make install-ai` installs missing plugins for available clients
-and preserves existing versions and enabled states. Plugin setup needs `jq`
-and reading existing Codex settings needs system Python 3.11+. If the catalog is
-stale, run `codex plugin marketplace upgrade zewelor` and retry. To update an
+and preserves existing versions and enabled states. Codex also gets
+[SourceTap](https://github.com/zewelor/sourcetap#local-codex-setup) and
+[hbox](https://github.com/zewelor/hbox#setup) from their own marketplaces.
+Adding a missing SourceTap marketplace requires GitHub SSH access and uses
+the release pinned in `install`. Existing marketplaces keep their source and
+revision. Configure the hbox CLI separately using the linked instructions.
+
+For an enabled SourceTap plugin, the installer adds a missing MCP connection
+in the active Codex home and disables the bundled connection to avoid duplicate
+tools. It preserves existing servers and explicit choices to use the bundled
+connection. Start a new Codex process with `SOURCETAP_MCP_TOKEN` set. Only the
+variable name is saved. Check the connection with `codex mcp get sourcetap`.
+
+Plugin setup needs `jq` and Codex setup needs system Python 3.11+. If a catalog is
+stale, run `codex plugin marketplace upgrade <name>` with the affected
+marketplace name (`zewelor`, `sourcetap` or `hbox`) and retry. To update an
 Antigravity plugin, run `agy plugin install` with its GitHub folder URL.
 
 `make install-ai` links the entire [Codex rules directory](.codex/rules).

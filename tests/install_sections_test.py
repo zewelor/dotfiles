@@ -7,6 +7,7 @@ import pty
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -586,6 +587,8 @@ setup_antigravity_cli() { return 0 }
             "codex": '''#!/bin/sh
   case "$*" in
     "plugin marketplace list --json") cat "$HOME/codex-marketplaces.json" ;;
+    "plugin list --marketplace sourcetap --available --json"|"plugin list --marketplace hbox --available --json")
+      cat "$HOME/$4.json" ;;
     "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
       if [ -f "$HOME/codex-marketplace-added" ] ||
         [ "$(cat "$HOME/codex-marketplaces.json")" != '{"marketplaces": []}' ]; then
@@ -623,14 +626,23 @@ setup_antigravity_cli() { return 0 }
         calls = self.home / "plugin-calls"
         source = "https://github.com/zewelor/agents-skills"
         marketplace_add = f"codex plugin marketplace add {source}.git --ref main"
-        expected = [marketplace_add]
+        extra_sources = {"sourcetap": "ssh://git@github.com/zewelor/sourcetap.git",
+                         "hbox": "https://github.com/zewelor/hbox.git"}
+        extra_markets = [{"name": name, "marketplaceSource": {"source": url}}
+                         for name, url in extra_sources.items()]
+        expected = [marketplace_add,
+                    f"codex plugin marketplace add {extra_sources['sourcetap']} --ref plugin-v0.5.0",
+                    f"codex plugin marketplace add {extra_sources['hbox']}"]
         for name in ("engineering", "infra", "planning-and-writing", "media", "memory"):
             expected.extend((f"codex plugin add {name}@zewelor",
                              f"agy plugin install {source}/tree/main/plugins/{name}"))
+        expected.extend(["codex plugin add sourcetap@sourcetap", "codex plugin add hbox@hbox"])
         agy_skills = {"engineering": ["guided-review"], "infra": ["renovate-maintainer"],
                       "planning-and-writing": ["in-your-own-words"], "media": ["transcribe"],
                       "memory": ["recall"]}
 
+        config = self.home / ".codex/config.toml"
+        custom = '[mcp_servers.sourcetap]\nenabled = false\nurl = "https://example.org/mcp"\n'
         previous = [name for name in agy_skills if name != "memory"]
         for marketplace, codex_ids, agy_names, expected_calls in (
             (f"{source}.git", [f"{name}@zewelor" for name in previous], previous,
@@ -648,9 +660,16 @@ setup_antigravity_cli() { return 0 }
             with self.subTest(marketplace=marketplace, codex_ids=codex_ids, agy_names=agy_names):
                 calls.unlink(missing_ok=True)
                 (self.home / "codex-marketplace-added").unlink(missing_ok=True)
+                fresh = marketplace is None and not codex_ids
+                config.write_text(custom if fresh else "")
+                for name in extra_sources:
+                    item = {"pluginId": f"{name}@{name}", "enabled": False}
+                    (self.home / f"{name}.json").write_text(json.dumps({
+                        "installed": [] if fresh else [item], "available": [item] if fresh else []
+                    }))
                 codex_marketplaces.write_text(json.dumps({"marketplaces": [
                     {"name": "zewelor", "marketplaceSource": {"source": marketplace}}
-                ] if marketplace else []}))
+                ] + extra_markets if marketplace else ([] if fresh else extra_markets)}))
                 codex_plugins.write_text(json.dumps({"installed": [
                     {"pluginId": plugin_id, "enabled": False} for plugin_id in codex_ids
                 ], "available": [{"pluginId": f"{name}@zewelor"} for name in agy_skills]}))
@@ -661,6 +680,50 @@ setup_antigravity_cli() { return 0 }
                                         env=env, cwd=repo, text=True, capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls.read_text().splitlines() if calls.exists() else [], expected_calls)
+
+                if fresh:
+                    saved = tomllib.loads(config.read_text())
+                    self.assertEqual(saved["mcp_servers"], tomllib.loads(custom)["mcp_servers"])
+                    self.assertFalse(saved["plugins"]["sourcetap@sourcetap"]["mcp_servers"]["sourcetap"]["enabled"])
+                else:
+                    self.assertEqual(config.read_text(), "")
+        # Both catalogs exist, but only hbox is installed.
+        original = '# Keep local preferences\n[plugins."hbox@hbox"]\nenabled = true'
+        config.write_text(original)
+        env["SOURCETAP_MCP_TOKEN"] = "test-only-secret"
+        (self.home / "sourcetap.json").write_text(json.dumps({
+            "installed": [], "available": [{"pluginId": "sourcetap@sourcetap"}]
+        }))
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["codex plugin add sourcetap@sourcetap"])
+        calls.unlink()
+        saved = config.read_text()
+        self.assertTrue(saved.startswith(original))
+        self.assertNotIn(env["SOURCETAP_MCP_TOKEN"], saved + result.stdout + result.stderr)
+        settings = tomllib.loads(saved)
+        plugin = settings["plugins"]["sourcetap@sourcetap"]
+        self.assertIs(plugin["mcp_servers"]["sourcetap"]["enabled"], False)
+        server = settings["mcp_servers"]["sourcetap"]
+        self.assertEqual(server["startup_timeout_sec"], 15)
+        self.assertEqual(server["tool_timeout_sec"], 75)
+        self.assertIs(server["required"], False)
+        (self.home / "sourcetap.json").write_text(json.dumps({
+            "installed": [{"pluginId": "sourcetap@sourcetap", "enabled": True}], "available": []
+        }))
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_text(), saved)
+        self.assertFalse(calls.exists())
+
+        bundled = '[plugins."sourcetap@sourcetap".mcp_servers.sourcetap]\nenabled = true\n'
+        config.write_text(bundled)
+        result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
+                                env=env, cwd=repo, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_text(), bundled)
 
         configured = self.home / "configured"
         configured.unlink()
@@ -676,7 +739,7 @@ setup_antigravity_cli() { return 0 }
 
         codex_marketplaces.write_text(json.dumps({"marketplaces": [
             {"name": "zewelor", "marketplaceSource": {"source": f"{source}.git"}}
-        ]}))
+        ] + extra_markets}))
         codex_plugins.write_text(json.dumps({"installed": [
             {"pluginId": f"{name}@zewelor"} for name in previous
         ], "available": []}))
@@ -699,13 +762,18 @@ setup_antigravity_cli() { return 0 }
         self.assertFalse(calls.exists())
         self.assertFalse(configured.exists())
 
-        (self.home / '.codex/config.toml').write_text('[plugins."engineering@zewelor"]\nenabled = false\n')
+        (self.home / "sourcetap.json").write_text('{"installed":[],"available":[]}')
+        (self.home / '.codex/config.toml').write_text(
+            '[plugins."engineering@zewelor"]\nenabled = false\n[plugins."sourcetap@sourcetap"]\nenabled = false\n'
+        )
+        disabled = (self.home / ".codex/config.toml").read_bytes()
         agy_plugins.write_text(json.dumps([
             {"name": name, "skills": skills} for name, skills in agy_skills.items()
         ]))
         result = subprocess.run(["zsh", str(repo / "install"), "--section", "ai"],
                                 env=env, cwd=repo, text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / ".codex/config.toml").read_bytes(), disabled)
         self.assertEqual(calls.read_text().splitlines(), [
             "codex plugin add infra@zewelor", "codex plugin add planning-and-writing@zewelor",
             "codex plugin add media@zewelor", "codex plugin add memory@zewelor",
@@ -831,6 +899,8 @@ case "$*" in
   "plugin marketplace add "*)
     [ -d "$codex_home" ] || exit 98
     printf '%s\\n' "$codex_home" > "$HOME/codex-profile" ;;
+  "plugin list --marketplace sourcetap --available --json"|"plugin list --marketplace hbox --available --json")
+    printf '{"installed":[{"pluginId":"%s@%s"}],"available":[]}' "$4" "$4" ;;
   "plugin list --marketplace zewelor --json"|"plugin list --marketplace zewelor --available --json")
     echo '{"installed":[{"pluginId":"engineering@zewelor"},{"pluginId":"infra@zewelor"},{"pluginId":"planning-and-writing@zewelor"},{"pluginId":"media@zewelor"},{"pluginId":"memory@zewelor"}],"available":[]}' ;;
   *) exit 99 ;;
@@ -878,6 +948,13 @@ esac
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual((self.home / "codex-profile").read_text().strip(), str(profile))
                 self.assertEqual((profile / "AGENTS.md").resolve(strict=True), shared)
+                config = profile / "config.toml"
+                self.assertTrue(config.exists(), "Missing SourceTap MCP configuration")
+                settings = tomllib.loads(config.read_text())
+                server = settings["mcp_servers"]["sourcetap"]
+                self.assertEqual(server["url"], "https://sourcetap.mcp.8567153.xyz/mcp")
+                self.assertEqual(server["bearer_token_env_var"], "SOURCETAP_MCP_TOKEN")
+                self.assertFalse((self.home / ".codex/config.toml").exists())
                 for home in (profile, self.home / ".codex"):
                     rules = home / "rules"
                     self.assertTrue(rules.is_symlink())
