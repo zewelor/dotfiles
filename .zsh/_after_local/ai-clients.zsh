@@ -99,4 +99,11 @@ if has agy; then
   has agyp || alias agyp='agy -p'
   has agyc || alias agyc='agy -c'
   has agyi || alias agyi='agy -i'
+
+  if ! has agytmp; then
+    function agytmp {
+      _ai_create_tmp_workspace /var/tmp || return 1
+      agy "$@"
+    }
+  fi
 fi
