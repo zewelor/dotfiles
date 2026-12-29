@@ -66,8 +66,19 @@
 Keep project dependencies local and one-off tools temporary.
 Manage server installations through Ansible inventory.
 
-Apply these defaults only to persistent installs when the target machine's
-`~/.zshrc.d/profile.zsh` sets `DOTFILES_PROFILE=desktop`.
+For one-off tools managed by mise, prefer `mise install-into <tool>@<version> <dir>`.
+Create a private work directory with `mktemp -d` and pass a fresh
+subdirectory as `<dir>` because mise can delete and recreate the destination.
+Locate the installed executable and run it by its full path.
+Set any required `PATH` entries or runtime variables for that invocation
+only. Verify the executable and version before relying on the result.
+
+Never redirect `MISE_INSTALLS_DIR` for a temporary install while using the
+user's global shim directory. Mise can rebuild those shims from the
+temporary tool set and make unrelated commands unavailable.
+
+For persistent installs on a machine whose `~/.zshrc.d/profile.zsh` sets
+`DOTFILES_PROFILE=desktop`, follow the defaults below.
 
 - Check existing installations and prefer channels maintained by
   `update-all`. Explain exceptions and how updates will work.
