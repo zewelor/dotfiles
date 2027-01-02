@@ -4,8 +4,8 @@ BASE=$(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
 ZINIT_COMMIT_SHA=0616639b9577f8708ff664c2b157abfcefc42ffa
 # renovate: datasource=github-release-attachments depName=jdx/mise versioning=semver-coerced
-MISE_VERSION=v2026.10.12
-MISE_INSTALLER_SHA256=bf200e2f408f7979083e931f1b6365676da88082cffdaeb655b6b422469dab2f
+MISE_VERSION=v2027.1.0
+MISE_INSTALLER_SHA256=1a2c8d2c7298df02470f64f994c9549a9e08769f2aeed0d2a33ddd9e6bd2bf81
 
 FONT_INSTALLER=$(BASE)/install-font
 HEALTHCHECK=$(BASE)/bin/dotfiles-health-check
